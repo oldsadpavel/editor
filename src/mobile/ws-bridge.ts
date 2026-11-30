@@ -82,6 +82,8 @@ function retry(ms?: number) {
  * after 3 min): every (re)connection, return to the app and every 90 s the open chats are fetched anew.
  */
 let resyncing = false;
+/** The socket dropped since the last look: fetch the open chats again once the PC answers. */
+let needResync = false;
 export async function resync() {
   if (resyncing || link.state !== 'online') return;
   resyncing = true;
@@ -97,7 +99,7 @@ export async function resync() {
 
 export function start() {
   connect();
-  setInterval(() => document.visibilityState === 'visible' && void resync(), 90_000);
+  setInterval(() => document.visibilityState === 'visible' && void resync(), 45_000);
   (window as any).__mpiPasteImage = () => pasteImage(rpc);
   setInterval(() => void sendMsg({ k: 'hello', from: PHONE_ID, name: PHONE_NAME }).catch(() => {}), 60_000);
   document.addEventListener('visibilitychange', () => {
@@ -162,6 +164,7 @@ async function connect() {
   };
   sock.onclose = () => {
     clearInterval(ping);
+    needResync = true;
     if (ws !== sock) return;
     setLink({ state: 'error', error: 'Нет связи с сервером — переподключаюсь' });
     retry();
@@ -181,8 +184,11 @@ function onPc(m: PcMsg) {
     if (m.to && m.to !== PHONE_ID) return;
     clearTimeout(pcTimer);
     const first = !link.pc;
+    // back after a gap (no network, sleep, the PC restarted): whatever happened meanwhile never reached the phone
+    const afterGap = first || link.state !== 'online' || needResync;
+    needResync = false;
     setLink({ state: 'online', pc: { name: m.name, version: m.version, at: Date.now() }, error: undefined });
-    if (first && started) void resync();
+    if (afterGap && started) void resync();
     if (!m.to) void hello(); // the PC (re)connected: tell it who we are
     else if (first && subs.size) void sendMsg({ k: 'sub', from: PHONE_ID, ids: [...subs] }).catch(() => {});
   } else if (m.k === 'off') {
