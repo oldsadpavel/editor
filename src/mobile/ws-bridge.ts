@@ -84,10 +84,22 @@ function retry(ms?: number) {
 let resyncing = false;
 /** The socket dropped since the last look: fetch the open chats again once the PC answers. */
 let needResync = false;
+/** The PC state the phone shows (as JSON) — undefined until the app loaded it. */
+let lastState: string | undefined;
+/** A group switched on the phone (kept while the app is open, so a refresh from the PC doesn't switch it back). */
+let phoneGroup: string | undefined;
 export async function resync() {
   if (resyncing || link.state !== 'online') return;
   resyncing = true;
   try {
+    // projects, groups, chat tabs and titles: the PC saves them without telling anyone — fetch and compare
+    const prev = lastState;
+    const st = await wsBridge.invoke<any>('state:get').catch(() => null);
+    if (st && prev !== undefined && lastState !== prev) {
+      for (const l of listeners) l({ type: 'appState', state: st });
+      // the chat lists of the projects too (a chat started on the PC while the phone wasn't looking)
+      for (const p of (st.projects ?? []) as { path: string }[]) for (const l of listeners) l({ type: 'sessionsChanged', cwd: p.path });
+    }
     for (const id of subs) {
       const snap = shift(await rpc('chat:open', [id]).catch(() => null));
       if (snap) for (const l of listeners) l({ type: 'chat', snapshot: snap });
@@ -281,7 +293,7 @@ function subscribe(id: string, on: boolean) {
 const LOCAL: Record<string, (...a: any[]) => unknown> = {
   'state:set': (patch: Record<string, unknown>) => {
     // a group switched on the phone lasts while the app is open; after a restart the PC's active group is shown
-    if ('activeGroup' in patch) return;
+    if ('activeGroup' in patch) return void (phoneGroup = patch.activeGroup as string);
     const keep = Object.fromEntries(Object.entries(patch).filter(([k]) => LOCAL_KEYS.has(k)));
     localStorage.setItem(LOCAL_STATE, JSON.stringify({ ...localLayout(), ...keep }));
   },
@@ -344,7 +356,9 @@ export const wsBridge = {
       open = [...open.filter((id) => pc.includes(id) || !seen.includes(id)), ...pc.filter((id) => !seen.includes(id) && !open.includes(id))];
       const patch = { openChats: open, pcOpenChats: pc, activeChat: (local.activeChat as string | undefined) && open.includes(local.activeChat as string) ? local.activeChat : (s.activeChat && open.includes(s.activeChat) ? s.activeChat : open[0]) };
       localStorage.setItem(LOCAL_STATE, JSON.stringify({ ...local, ...patch }));
-      return { ...s, ...local, ...patch, chatPanes: [] } as T;
+      const out = { ...s, ...local, ...patch, chatPanes: [], ...(phoneGroup !== undefined ? { activeGroup: phoneGroup } : {}) };
+      lastState = JSON.stringify(out);
+      return out as T;
     }
     // the tree asks git status of every project every 10 s: over the phone link once a minute per repo is plenty
     if (channel === 'git' && args[0] === 'status') {
