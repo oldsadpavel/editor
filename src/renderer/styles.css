@@ -833,7 +833,11 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .proj-act.unread:not(:empty) { height: 13px; line-height: 13px; padding: 0 4px; }
 
 /* answer sections: what to do yourself stands out, the explanation around it steps back */
-.md .md-sec { border-radius: 7px; padding: 4px 12px 6px; margin: 10px 0; border-left: 4px solid; }
+.md .md-sec { border-radius: 7px; padding: 4px 12px 6px; margin: 10px 0; border-left: 4px solid; position: relative; }
+.md .sec-copy { position: absolute; top: 4px; right: 6px; font-size: 12px; line-height: 1; padding: 3px 6px; border-radius: 5px; border: 1px solid transparent; background: transparent; color: var(--fg2); cursor: pointer; opacity: 0.45; }
+.md .md-sec:hover .sec-copy { opacity: 1; border-color: rgba(255, 255, 255, 0.15); }
+.md .sec-copy:hover { background: rgba(255, 255, 255, 0.08); color: var(--fg); }
+.md .sec-copy.done { opacity: 1; color: #5fd38d; }
 .md .md-sec > :first-child { margin-top: 4px; }
 .md .sec-action { border-color: var(--claude); background: rgba(217, 119, 87, 0.13); }
 .md .sec-action > :first-child { color: #ffb08f; }

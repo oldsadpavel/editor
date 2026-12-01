@@ -227,6 +227,13 @@ function markSections(html: string) {
         box.className = `md-sec sec-${kind}`;
         el.replaceWith(box);
         box.appendChild(el);
+        // every block can be copied as text (top-right corner)
+        const c = doc.createElement('button');
+        c.className = 'sec-copy';
+        c.dataset.secCopy = '1';
+        c.title = 'Скопировать текст блока';
+        c.textContent = '⧉';
+        box.appendChild(c);
         // what the user has to do can become a task with a reminder
         if (kind === 'action') {
           const b = doc.createElement('button');
@@ -244,10 +251,26 @@ function markSections(html: string) {
   }
   // «⏰ Напомнить» only where the block names a time («завтра», «05.11», «в 18:00»): the heading and the first lines
   root.querySelectorAll('.sec-action').forEach((sec) => {
-    const lines = [...sec.children].filter((c) => !c.classList.contains('sec-remind')).slice(0, 2).map((c) => c.textContent ?? '');
+    const lines = [...sec.children].filter((c) => !c.classList.contains('sec-remind') && !c.classList.contains('sec-copy')).slice(0, 2).map((c) => c.textContent ?? '');
     if (!parseDue(lines.join(' '))) sec.querySelector('.sec-remind')?.remove();
   });
   return found ? root.innerHTML : html;
+}
+
+/** The text of a highlighted block as the user sees it (innerText of the block on screen keeps line breaks), without its own buttons. */
+function secText(sec: HTMLElement): string {
+  // list markers aren't part of innerText: put «1.» / «•» in for the read (synchronously — never painted)
+  const marks = [...sec.querySelectorAll('li')].map((li) => {
+    const m = document.createElement('span');
+    const list = li.parentElement;
+    m.textContent = list?.tagName === 'OL' ? `${[...list.children].indexOf(li) + Number((list as HTMLOListElement).start || 1)}. ` : '• ';
+    li.prepend(m);
+    return m;
+  });
+  let text = sec.innerText;
+  marks.forEach((m) => m.remove());
+  sec.querySelectorAll<HTMLElement>('.sec-copy, .sec-remind').forEach((b) => (text = text.replace(b.innerText, '')));
+  return text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function Markdown({ text, cwd }: { text: string; cwd: string }) {
@@ -269,8 +292,19 @@ export function Markdown({ text, cwd }: { text: string; cwd: string }) {
         if (remind) {
           // the block on screen (a detached copy would lose its line breaks in innerText)
           const sec = remind.closest('.md-sec') as HTMLElement;
-          return remindFrom(turnCtx, sec.innerText.replace('⏰ Напомнить', '').replace(/\n{3,}/g, '\n\n').trim(), sec);
+          return remindFrom(turnCtx, secText(sec), sec);
         }
+        const secCopy = (e.target as HTMLElement).closest('[data-sec-copy]') as HTMLElement | null;
+        if (secCopy)
+          return void navigator.clipboard.writeText(secText(secCopy.closest('.md-sec') as HTMLElement)).then(() => {
+            secCopy.textContent = '✓';
+            secCopy.classList.add('done');
+            setTimeout(() => {
+              secCopy.textContent = '⧉';
+              secCopy.classList.remove('done');
+            }, 1500);
+            toast('Блок скопирован');
+          });
         const copyText = (e.target as HTMLElement).closest('[data-copy-text]') as HTMLElement | null;
         if (copyText)
           return void navigator.clipboard.writeText(copyText.dataset.copyText!).then(() => {
