@@ -188,8 +188,10 @@ const SECTION_KINDS: [string, RegExp][] = [
   ['done', /что сделано|^сделано|итог|готово|что изменено|изменения/],
 ];
 const sectionKind = (title: string) => {
-  const t = title.toLowerCase().replace(/[^\p{L}\p{N} /]+/gu, ' ').replace(/\s+/g, ' ').trim();
-  return t.length <= 60 ? SECTION_KINDS.find(([, re]) => re.test(t))?.[0] : undefined;
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} /]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const kind = (t: string) => (t && t.length <= 60 ? SECTION_KINDS.find(([, re]) => re.test(t))?.[0] : undefined);
+  // a long title with a tail («👉 Тебе сделать — проверка на EX00-000063 (в базе ничего не меняется)»): its head decides
+  return kind(norm(title)) ?? kind(norm(title.split(/\s[—–-]\s|[(:]/)[0]));
 };
 
 /**
@@ -205,7 +207,7 @@ function markSections(html: string) {
     if (el.tagName !== 'P') return false;
     const text = el.textContent?.trim() ?? '';
     const onlyBold = el.children.length === 1 && el.firstElementChild!.tagName === 'STRONG' && el.firstElementChild!.textContent?.trim() === text;
-    return text.length <= 60 && (text.endsWith(':') || onlyBold);
+    return (text.length <= 60 && text.endsWith(':')) || (onlyBold && text.length <= 120);
   };
   let box: Element | null = null;
   /** How strong the title that opened the box is: h1 = 1 … h6 = 6, a bold / «…:» paragraph = 7. */
