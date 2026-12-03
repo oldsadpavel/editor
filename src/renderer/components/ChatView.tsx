@@ -255,6 +255,52 @@ function CompactMarks({ marks }: { marks: NonNullable<Turn['compacts']> }) {
   );
 }
 
+/** What Claude asked (AskUserQuestion) and what you answered; ▸ shows every option, the chosen ones marked. */
+function AskedCard({ tool }: { tool: TurnItemTool }) {
+  const [open, setOpen] = useState(false);
+  const qa = tool.qa ?? [];
+  // one answer, or several joined with «, » (multiSelect); a label may itself contain a comma
+  const chosen = (answer: string | undefined, label: string) => !!answer && (answer === label || answer.split(/,\s*/).includes(label));
+  const state = !tool.done ? 'ждёт ответа' : tool.error ? 'без ответа' : '';
+  return (
+    <div className={`asked-card${tool.done ? '' : ' waiting'}`}>
+      <div className="asked-head" onClick={() => setOpen(!open)} title="Нажмите — все варианты ответа">
+        <span className="twisty">{open ? '▾' : '▸'}</span>❓ {qa.length > 1 ? `Вопросы Claude (${qa.length})` : 'Вопрос Claude'}
+        {state && <span className="muted"> · {state}</span>}
+      </div>
+      {qa.map((q, i) => (
+        <div key={i} className="asked-q">
+          <div className="asked-text">
+            {q.header && <span className="asked-tag">{q.header}</span>}
+            {q.question}
+          </div>
+          {open && (
+            <ul className="asked-opts">
+              {q.options.map((o, j) => (
+                <li key={j} className={chosen(q.answer, o.label) ? 'on' : ''}>
+                  <b>{chosen(q.answer, o.label) ? '✓ ' : ''}{o.label}</b>
+                  {o.description && <span className="muted"> — {o.description}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="asked-answer">
+            {q.answer ? (
+              <>
+                → <b>{q.answer}</b>
+                {!q.options.some((o) => chosen(q.answer, o.label)) && <span className="muted"> (свой ответ)</span>}
+              </>
+            ) : (
+              <span className="muted">{tool.done ? (tool.error ? (tool.errorText ?? 'Вопрос отклонён').slice(0, 300) : 'ответ не записан') : 'ответа пока нет'}</span>
+            )}
+            {q.note && <div className="muted small">Заметка: {q.note}</div>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ToolGroup({ tools, cwd }: { tools: Extract<TurnItem, { kind: 'tool' }>[]; cwd: string }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<Set<string>>(new Set());
@@ -387,7 +433,7 @@ function TurnBody({
   setTab: (t: BodyTab) => void;
 }) {
   // Consecutive tool calls are folded into one group so the text answer stays readable.
-  const blocks: ({ kind: 'text'; text: string } | { kind: 'thinking'; text: string } | { kind: 'tools'; tools: Extract<TurnItem, { kind: 'tool' }>[] })[] = [];
+  const blocks: ({ kind: 'text'; text: string } | { kind: 'thinking'; text: string } | { kind: 'tools'; tools: Extract<TurnItem, { kind: 'tool' }>[] } | { kind: 'ask'; tool: TurnItemTool })[] = [];
   // Only the latest thinking is shown in the answer (all are on the 💭 tab), so earlier thinking doesn't split
   // consecutive tool calls into separate groups.
   const lastThinkingItem = turn.items.map((i) => i.kind).lastIndexOf('thinking');
@@ -406,6 +452,10 @@ function TurnBody({
       if (idx !== lastThinkingItem) return;
       if (last?.kind === 'tools') deferred = it.text;
       else blocks.push({ kind: 'thinking', text: it.text });
+    } else if (it.qa?.length) {
+      // Claude's questions and the user's answers: a card of their own, not folded among the tool calls
+      flush();
+      blocks.push({ kind: 'ask', tool: it });
     } else if (last?.kind === 'tools') last.tools.push(it);
     else blocks.push({ kind: 'tools', tools: [it] });
   });
@@ -450,7 +500,7 @@ function TurnBody({
           {turn.shell && <ShellCard run={turn.shell} />}
           {turn.todos?.length ? <TodoCard todos={turn.todos} /> : null}
           {blocks.map((b, i) =>
-            b.kind === 'thinking' && i !== lastThinking ? null : b.kind === 'text' ? <Markdown key={i} text={b.text} cwd={cwd} /> : b.kind === 'thinking' ? <ThinkingBlock key={i} text={b.text} live={!!turn.live && i === blocks.length - 1 && !partial && !partialThinking} /> : <ToolGroup key={i} tools={b.tools} cwd={cwd} />,
+            b.kind === 'thinking' && i !== lastThinking ? null : b.kind === 'text' ? <Markdown key={i} text={b.text} cwd={cwd} /> : b.kind === 'thinking' ? <ThinkingBlock key={i} text={b.text} live={!!turn.live && i === blocks.length - 1 && !partial && !partialThinking} /> : b.kind === 'ask' ? <AskedCard key={i} tool={b.tool} /> : <ToolGroup key={i} tools={b.tools} cwd={cwd} />,
           )}
           {turn.compacts?.length ? <CompactMarks marks={turn.compacts} /> : null}
           {turn.fallbacks?.map((f, i) => (

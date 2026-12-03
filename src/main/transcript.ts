@@ -95,6 +95,23 @@ function toolDetail(name: string, input: any): string | undefined {
   return cut(JSON.stringify(input, null, 2), 4000);
 }
 
+/**
+ * The user's answers to AskUserQuestion: the structured toolUseResult ({answers: {question: answer}, annotations}),
+ * or — older / other clients — the text «"question"="answer", …».
+ */
+function answerQuestions(qa: NonNullable<TurnItemTool['qa']>, result: any, text: string) {
+  const answers: Record<string, unknown> = result && typeof result === 'object' && result.answers && typeof result.answers === 'object' ? result.answers : {};
+  const notes: Record<string, any> = result?.annotations && typeof result.annotations === 'object' ? result.annotations : {};
+  const parsed = new Map<string, string>();
+  for (const m of text.matchAll(/"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g)) parsed.set(m[1], m[2]);
+  for (const q of qa) {
+    const a = answers[q.question] ?? parsed.get(q.question);
+    if (a !== undefined && a !== null) q.answer = Array.isArray(a) ? a.join(', ') : String(a);
+    const n = notes[q.question]?.notes;
+    if (typeof n === 'string' && n.trim()) q.note = n.trim();
+  }
+}
+
 /** Tool result content → text (images become a marker). */
 function resultText(c: any): string {
   if (typeof c === 'string') return c;
@@ -337,7 +354,7 @@ export class TurnBuilder {
     let text = '';
     const refs: TurnAttachment[] = [];
     content.forEach((block: any, index: number) => {
-      if (block.type === 'tool_result') this.finishTool(block, at, entry.toolUseResult);
+      if (block.type === 'tool_result') this.finishTool(block, at, entry.toolUseResult ?? entry.tool_use_result);
       else if (block.type === 'text') text += (text ? '\n' : '') + block.text;
       else if (block.type === 'image' && entry.uuid) refs.push({ kind: 'image', ref: { uuid: entry.uuid, index }, mediaType: block.source?.media_type });
     });
@@ -430,6 +447,13 @@ export class TurnBuilder {
         const { summary, path: p } = toolSummary(block.name, block.input);
         const tool: TurnItemTool = { kind: 'tool', id: block.id, name: block.name, summary, path: p, detail: toolDetail(block.name, block.input) };
         if (block.name === 'TodoWrite' && Array.isArray(block.input?.todos)) turn.todos = block.input.todos;
+        if (block.name === 'AskUserQuestion' && Array.isArray(block.input?.questions))
+          tool.qa = block.input.questions.map((q: any) => ({
+            question: String(q?.question ?? ''),
+            header: q?.header ? String(q.header) : undefined,
+            options: (Array.isArray(q?.options) ? q.options : []).map((o: any) => ({ label: String(o?.label ?? ''), description: o?.description ? String(o.description) : undefined })),
+            multi: !!q?.multiSelect,
+          }));
         turn.items.push(tool);
         turn.answeredAt = at;
         this.pendingTools.set(block.id, { turn, tool, input: block.input, at });
@@ -440,7 +464,7 @@ export class TurnBuilder {
     }
   }
 
-  private finishTool(block: any, at: number, _result: any) {
+  private finishTool(block: any, at: number, result: any) {
     const pending = this.pendingTools.get(block.tool_use_id);
     if (!pending) return;
     this.pendingTools.delete(block.tool_use_id);
@@ -452,6 +476,7 @@ export class TurnBuilder {
       const out = resultText(block.content).trim();
       if (out) tool.output = cut(out, 12000);
     }
+    if (tool.qa) answerQuestions(tool.qa, result, resultText(block.content));
     if (tool.error) {
       const c = block.content;
       const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b: any) => b.text ?? '').join('\n') : '';

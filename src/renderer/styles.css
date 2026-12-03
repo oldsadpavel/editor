@@ -255,6 +255,17 @@ code.path-link { background: rgba(84, 138, 247, 0.12); }
 .dd-time { color: var(--fg2); font-size: 11px; white-space: nowrap; }
 
 .tool-group { margin: 6px 0; font-size: 12px; }
+.asked-card { margin: 8px 0; padding: 6px 10px 8px; border: 1px solid rgba(120, 160, 255, 0.35); border-left: 4px solid #6f9bff; border-radius: 7px; background: rgba(111, 155, 255, 0.07); font-size: 13px; }
+.asked-card.waiting { border-left-color: #e0b341; background: rgba(224, 179, 65, 0.08); }
+.asked-head { cursor: pointer; font-weight: 600; color: #9dbbff; user-select: none; }
+.asked-q { margin-top: 6px; }
+.asked-q + .asked-q { border-top: 1px dashed rgba(255, 255, 255, 0.08); padding-top: 6px; }
+.asked-text { color: var(--fg); }
+.asked-tag { font-size: 10px; padding: 0 6px; margin-right: 6px; border-radius: 8px; background: rgba(111, 155, 255, 0.2); color: #b8ccff; }
+.asked-opts { margin: 4px 0 2px 4px; padding-left: 16px; font-size: 12px; }
+.asked-opts li { margin: 2px 0; color: var(--fg2); }
+.asked-opts li.on { color: #8fe0a8; }
+.asked-answer { margin-top: 2px; color: #8fe0a8; }
 .tool-head { color: var(--fg2); cursor: pointer; display: flex; gap: 6px; align-items: center; user-select: none; }
 .tool-head:hover { color: var(--fg); }
 .err-count { color: var(--err); margin-left: 6px; }

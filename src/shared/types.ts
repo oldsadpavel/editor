@@ -31,6 +31,18 @@ export interface TurnItemTool {
   output?: string;
   /** Live activity of a subagent (Agent/Task): its texts and tool calls. */
   sub?: string[];
+  /** AskUserQuestion: what Claude asked and what the user answered. */
+  qa?: AskedQuestion[];
+}
+
+/** One question of AskUserQuestion with its options and the user's answer (once given). */
+export interface AskedQuestion {
+  question: string;
+  header?: string;
+  options: { label: string; description?: string }[];
+  multi?: boolean;
+  answer?: string;
+  note?: string;
 }
 
 /** One change Claude made to a file: replacements (Edit/MultiEdit) or the whole new content (Write). */
