@@ -96,7 +96,7 @@ export function ShellCard({ run }: { run: ShellRun }) {
 
 /** «claude-opus-5-5» → «Opus 5.5», «sonnet» → «Sonnet». */
 const shortModel = (m: string) => {
-  const x = m.replace(/^claude-/, '').replace(/-d{8}$/, '').replace(/[1m]$/i, '');
+  const x = m.replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/\[1m\]$/i, '');
   const [name, ...ver] = x.split('-');
   return name.charAt(0).toUpperCase() + name.slice(1) + (ver.length ? ' ' + ver.join('.') : '');
 };
@@ -104,8 +104,11 @@ const shortModel = (m: string) => {
 /** Background tasks of the Claude process (Bash in background, subagents), with stop. */
 export function TasksBar({ chat }: { chat: ChatSnapshot }) {
   const [open, setOpen] = useState(false);
+  // «скрывать оконченные»: one setting for all chats, remembered
+  const [hideDone, setHideDone] = useState(() => localStorage.getItem('mpi.tasksHideDone') !== '0');
   const tasks = chat.tasks ?? [];
   const running = tasks.filter((t) => t.status === 'running');
+  const shown = hideDone ? running : tasks;
   if (!tasks.length) return null;
   const label: Record<BgTask['status'], string> = { running: '⏳', completed: '✓', failed: '✕', stopped: '⏹' };
   return (
@@ -113,9 +116,23 @@ export function TasksBar({ chat }: { chat: ChatSnapshot }) {
       <div className="tk-head" onClick={() => setOpen(!open)}>
         <span className="twisty">{open ? '▾' : '▸'}</span> Фоновые задачи: {running.length ? <b>{running.length} идёт</b> : 'нет активных'}
         <span className="muted"> · всего {tasks.length}</span>
+        {open && (
+          <label className="tk-hide" onClick={(e) => e.stopPropagation()} title="Показывать только идущие задачи">
+            <input
+              type="checkbox"
+              checked={hideDone}
+              onChange={(e) => {
+                setHideDone(e.target.checked);
+                localStorage.setItem('mpi.tasksHideDone', e.target.checked ? '1' : '0');
+              }}
+            />
+            скрывать оконченные{hideDone && tasks.length > running.length ? <span className="muted"> ({tasks.length - running.length})</span> : null}
+          </label>
+        )}
       </div>
+      {open && hideDone && !running.length && <div className="tk-row muted small">Идущих задач нет — оконченные скрыты</div>}
       {open &&
-        [...tasks].reverse().map((t) => (
+        [...shown].reverse().map((t) => (
           <div key={t.id} className={`tk-row ${t.status}`}>
             <span>{label[t.status]}</span>
             <span className="tk-desc" title={t.summary ?? t.description}>

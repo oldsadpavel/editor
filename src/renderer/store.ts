@@ -157,6 +157,8 @@ export function set(patch: Partial<Store> | ((s: Store) => Partial<Store>)) {
   for (const l of listeners) l();
 }
 export const get = () => state;
+// smoke tests (Playwright) read / patch the store from the page
+(window as any).__mpiStore = { get, set };
 function shallowEqual(a: unknown, b: unknown) {
   if (Object.is(a, b)) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => Object.is(x, b[i]));

@@ -732,6 +732,7 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .shell-ctx code { background: var(--bg3); padding: 0 5px; border-radius: 3px; }
 .tasks-bar { flex: none; margin: 0 10px 4px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg2); font-size: 12.5px; }
 .tasks-bar .tk-head { cursor: pointer; }
+.tk-hide { margin-left: auto; float: right; font-size: 11px; color: var(--fg2); cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 4px; }
 .tasks-bar .tk-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-top: 1px solid var(--line-soft); }
 .tasks-bar .tk-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tasks-bar .tk-row.failed { color: var(--err); }
