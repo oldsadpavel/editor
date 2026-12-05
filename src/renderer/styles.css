@@ -262,9 +262,13 @@ code.path-link { background: rgba(84, 138, 247, 0.12); }
 .asked-q + .asked-q { border-top: 1px dashed rgba(255, 255, 255, 0.08); padding-top: 6px; }
 .asked-text { color: var(--fg); }
 .asked-tag { font-size: 10px; padding: 0 6px; margin-right: 6px; border-radius: 8px; background: rgba(111, 155, 255, 0.2); color: #b8ccff; }
-.asked-opts { margin: 4px 0 2px 4px; padding-left: 16px; font-size: 12px; }
-.asked-opts li { margin: 2px 0; color: var(--fg2); }
+.asked-opts { margin: 4px 0 2px 2px; padding: 0; list-style: none; font-size: 12.5px; }
+.asked-opts li { margin: 2px 0; color: var(--fg); }
+.asked-opts li .mark { display: inline-block; width: 16px; color: var(--fg2); }
+.asked-opts.answered li:not(.on) { color: var(--fg2); opacity: 0.75; }
 .asked-opts li.on { color: #8fe0a8; }
+.asked-opts li.on .mark { color: #8fe0a8; font-weight: 700; }
+.asked-answer:empty { display: none; }
 .asked-answer { margin-top: 2px; color: #8fe0a8; }
 .tool-head { color: var(--fg2); cursor: pointer; display: flex; gap: 6px; align-items: center; user-select: none; }
 .tool-head:hover { color: var(--fg); }

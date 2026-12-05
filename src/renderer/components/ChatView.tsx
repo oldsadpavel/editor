@@ -262,10 +262,11 @@ function AskedCard({ tool }: { tool: TurnItemTool }) {
   // one answer, or several joined with «, » (multiSelect); a label may itself contain a comma
   const chosen = (answer: string | undefined, label: string) => !!answer && (answer === label || answer.split(/,\s*/).includes(label));
   const state = !tool.done ? 'ждёт ответа' : tool.error ? 'без ответа' : '';
+  const hasDesc = qa.some((q) => q.options.some((o) => o.description));
   return (
     <div className={`asked-card${tool.done ? '' : ' waiting'}`}>
-      <div className="asked-head" onClick={() => setOpen(!open)} title="Нажмите — все варианты ответа">
-        <span className="twisty">{open ? '▾' : '▸'}</span>❓ {qa.length > 1 ? `Вопросы Claude (${qa.length})` : 'Вопрос Claude'}
+      <div className="asked-head" onClick={() => setOpen(!open)} title={hasDesc ? 'Нажмите — пояснения к вариантам' : undefined}>
+        {hasDesc && <span className="twisty">{open ? '▾' : '▸'}</span>}❓ {qa.length > 1 ? `Вопросы Claude (${qa.length})` : 'Вопрос Claude'}
         {state && <span className="muted"> · {state}</span>}
       </div>
       {qa.map((q, i) => (
@@ -274,22 +275,25 @@ function AskedCard({ tool }: { tool: TurnItemTool }) {
             {q.header && <span className="asked-tag">{q.header}</span>}
             {q.question}
           </div>
-          {open && (
-            <ul className="asked-opts">
+          {/* every option is listed; the chosen ones marked ✓, the descriptions behind ▸ */}
+          {q.options.length > 0 && (
+            <ul className={`asked-opts${q.answer ? ' answered' : ''}`}>
               {q.options.map((o, j) => (
                 <li key={j} className={chosen(q.answer, o.label) ? 'on' : ''}>
-                  <b>{chosen(q.answer, o.label) ? '✓ ' : ''}{o.label}</b>
-                  {o.description && <span className="muted"> — {o.description}</span>}
+                  <span className="mark">{chosen(q.answer, o.label) ? '✓' : q.multi ? '☐' : '○'}</span>
+                  <b>{o.label}</b>
+                  {open && o.description && <span className="muted"> — {o.description}</span>}
                 </li>
               ))}
             </ul>
           )}
           <div className="asked-answer">
             {q.answer ? (
-              <>
-                → <b>{q.answer}</b>
-                {!q.options.some((o) => chosen(q.answer, o.label)) && <span className="muted"> (свой ответ)</span>}
-              </>
+              q.options.some((o) => chosen(q.answer, o.label)) ? null : (
+                <>
+                  → <b>{q.answer}</b> <span className="muted">(свой ответ)</span>
+                </>
+              )
             ) : (
               <span className="muted">{tool.done ? (tool.error ? (tool.errorText ?? 'Вопрос отклонён').slice(0, 300) : 'ответ не записан') : 'ответа пока нет'}</span>
             )}
