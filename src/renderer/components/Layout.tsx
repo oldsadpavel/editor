@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ColumnId, MainBlock } from '../../shared/types';
-import { LAYOUT_PRESETS, get, moveBlock, setToolDock, setUi, useStore } from '../store';
+import { LAYOUT_PRESETS, get, moveBlock, saveApp, setToolDock, setUi, useStore } from '../store';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 
 const COLUMN_LABEL: Record<ColumnId, string> = { left: 'слева', center: 'в центр (самое большое место)', right: 'справа' };
@@ -14,6 +14,10 @@ export function presetItems(): MenuItem[] {
     docked
       ? { label: 'Блоки (Ошибки, Настройка…) — вниз', action: () => setToolDock('bottom') }
       : { label: 'Блоки (Ошибки, Настройка…) — в правую колонку', action: () => setToolDock('right') },
+    // connectors hidden from the «🔌 коннекторы без входа» panel in the chat
+    ...(get().app!.mcpAuthHidden?.length
+      ? [{ label: `Показать скрытые коннекторы без входа (${get().app!.mcpAuthHidden!.length})`, action: () => void saveApp({ mcpAuthHidden: [] }) }]
+      : []),
   ];
 }
 

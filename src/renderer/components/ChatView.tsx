@@ -2359,6 +2359,17 @@ function McpAuthCard({ chat }: { chat: ChatSnapshot }) {
         <>
           <div className="mcp-auth-more" onClick={() => setOpen(!open)}>
             {open ? '▾' : '▸'} 🔌 {main.length ? 'Ещё ' : ''}{rest.length} {rest.length === 1 ? 'коннектор' : rest.length < 5 ? 'коннектора' : 'коннекторов'} без входа
+            <button
+              className="btn small mcp-auth-hideall"
+              title="Убрать эту панель: не показывать эти коннекторы во всех чатах. Коннектор, который Claude попросит сам, всё равно появится."
+              onClick={(e) => {
+                e.stopPropagation();
+                void saveApp({ mcpAuthHidden: [...new Set([...hidden, ...rest.map((a) => a.name)])] });
+                toast('Коннекторы без входа скрыты. Вернуть: ▦ Раскладка → «Показать скрытые коннекторы»');
+              }}
+            >
+              скрыть все
+            </button>
           </div>
           {open && rest.map((a) => row(a, true))}
         </>
