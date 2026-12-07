@@ -315,6 +315,7 @@ export async function listProjectSessions(cwd: string): Promise<SessionInfo[]> {
 const samePath = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
 export async function openChat(sessionId: string, cwdHint?: string): Promise<ChatSnapshot> {
+  closeWhenDone.delete(sessionId); // opened again before its answer ended: keep it
   let s = sessions.get(sessionId);
   if (s) {
     // The title may have been changed elsewhere (/rename in the chat, terminal, IDE plugin).
@@ -1510,11 +1511,36 @@ setInterval(() => {
   }
 }, Math.min(15_000, STALL_MS / 2)).unref();
 
+/**
+ * Memory: every chat's Claude process (~200-350 MB, plus the MCP servers it starts) used to live until the editor
+ * closed. A chat quiet for IDLE_PROCESS_MS — no answer, no question, no background task — gets its process stopped; the
+ * next question resumes the same session in a new one (history and context stay). A chat closed in the UI while it
+ * was answering is closed once it finishes.
+ */
+const IDLE_PROCESS_MS = Number(process.env.MPI_IDLE_PROCESS_MS) || 20 * 60_000; // env: tests
+const closeWhenDone = new Set<string>();
+const busy = (s: ChatSession) => s.status === 'running' || s.status === 'waiting' || s.pending.size > 0 || !!s.awaitingQueued || s.compacting || s.tasks.some((t) => t.status === 'running');
+setInterval(() => {
+  const now = Date.now();
+  for (const s of [...sessions.values()]) {
+    if (busy(s)) continue;
+    if (closeWhenDone.has(s.id)) {
+      closeWhenDone.delete(s.id);
+      closeChat(s.id);
+    } else if (s.agent === 'claude' && !s.remote && s.q && now - s.lastActivity > IDLE_PROCESS_MS) {
+      console.log(`[memory] «${s.title}»: ${Math.round((now - s.lastActivity) / 60_000)} мин без дела — процесс Claude остановлен, следующий вопрос запустит его снова`);
+      stopProcess(s);
+    }
+  }
+}, Math.min(60_000, IDLE_PROCESS_MS / 2)).unref();
+
 /** Ends the background Claude process of a chat that was closed in the UI (history stays on disk). */
 export function closeChat(sessionId: string) {
   const s = sessions.get(sessionId);
   if (!s) return;
-  if (s.status === 'running' || s.status === 'waiting') return; // keep working in the background
+  // keep working in the background; closed when it's done
+  if (busy(s)) return void closeWhenDone.add(sessionId);
+  closeWhenDone.delete(sessionId);
   if (s.agent !== 'claude') return void sessions.delete(sessionId);
   if (!s.existsOnDisk && !findTranscript(sessionId)) return; // a new chat without history: nothing to reopen it from
   s.input?.close();

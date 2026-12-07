@@ -617,6 +617,11 @@ export async function closeChat(id: string) {
   const panes = (state.app!.chatPanes ?? []).filter((x) => x !== id);
   const activeChat = state.app!.activeChat === id ? (panes.length >= 2 ? panes[0] : openChats[openChats.length - 1]) : state.app!.activeChat;
   await saveApp({ openChats, activeChat, chatPanes: panes.length >= 2 ? panes : [] });
+  // the closed chat's history leaves memory too (reopening loads it again)
+  if (!openChats.includes(id) && !panes.includes(id)) set((s) => {
+    const { [id]: _gone, ...chats } = s.chats;
+    return { chats };
+  });
   void call('chat:close', id);
 }
 
