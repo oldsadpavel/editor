@@ -228,6 +228,10 @@ export class TurnBuilder {
   }
 
   isTurnOpen() {
+    // A <task-notification> (a background task / agent finished) written after Claude's answer is ended is not a
+    // question: when Claude doesn't react to it, nothing more comes — the chat would show «working» forever.
+    const last = this.turns[this.turns.length - 1];
+    if (this.turnOpen && last && !last.items.length && last.prompt.trimStart().startsWith('<task-notification>')) return false;
     return this.turnOpen;
   }
 
