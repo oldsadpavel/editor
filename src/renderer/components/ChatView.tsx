@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { computeTopics, ownQuestion, splitReply, type Topic } from '../topics';
 import { ContextMenu } from './ContextMenu';
 import { Eye } from './Eye';
+import { ThreadsBar } from './Threads';
 import type { ApprovalEntry, ChatSnapshot, FavoriteAnswer, FileEdit, PermissionRequest, Turn, TurnAttachment, TurnItem, TurnItemTool } from '../../shared/types';
 import { call, fileUrl } from '../api';
 import { isImage, pasteHasFiles, readPastedFiles } from '../clipboard';
@@ -2130,6 +2131,7 @@ export function ChatView({ chat }: { chat: ChatSnapshot }) {
         {tab === 'favorites' && <FavoritesTab chat={chat} onOpen={() => setTab('chat')} />}
         {tab === 'questions' && <QuestionsTab chat={chat} onOpen={() => setTab('chat')} />}
       </div>
+      <ThreadsBar chat={chat} />
       <TasksBar chat={chat} />
       {chat.pending.map((p) => (
         <PermissionCard key={p.id} req={p} />

@@ -1181,3 +1181,34 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .thinking .eye { margin-right: 2px; }
 .working-text { animation: working-in .35s ease-out; }
 @keyframes working-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+/* 🧵 Поручения агентам */
+.threads-bar { margin: 4px 8px 0; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); font-size: 12.5px; }
+.threads-bar .th-head { padding: 5px 10px; cursor: pointer; user-select: none; }
+.threads-bar .th-new { color: #8fe0a8; font-weight: 600; }
+.th-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-top: 1px solid rgba(255, 255, 255, 0.04); cursor: pointer; }
+.th-row:hover { background: rgba(255, 255, 255, 0.04); }
+.th-row .th-title { font-weight: 600; white-space: nowrap; }
+.th-row .th-req { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.th-row.done .th-state { color: #8fe0a8; }
+.th-row.failed .th-state { color: #ff8a8a; }
+.th-row.fresh .th-title { color: #8fe0a8; }
+.th-badge { font-size: 10px; padding: 0 6px; border-radius: 8px; background: rgba(95, 211, 141, 0.2); color: #8fe0a8; }
+.th-time { flex: none; }
+.th-row.silent .th-state, .th-row.silent .th-title { color: var(--fg2); }
+.th-more { padding: 4px 10px; cursor: pointer; border-top: 1px solid rgba(255, 255, 255, 0.04); }
+.th-more:hover { color: var(--fg); }
+.th-modal { width: min(860px, 94vw); display: flex; flex-direction: column; }
+.th-pill { font-size: 11px; padding: 1px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.07); margin-left: 6px; font-weight: 400; }
+.th-pill.done { color: #8fe0a8; }
+.th-pill.running { color: #e0b341; }
+.th-events { overflow: auto; min-height: 0; flex: 1; }
+.th-ev { border-left: 3px solid #6f9bff; padding: 4px 10px 6px; margin: 8px 0; background: rgba(255, 255, 255, 0.02); border-radius: 0 6px 6px 0; }
+.th-ev.report { border-left-color: #5fd38d; }
+.th-ev.followup { border-left-color: #e0b341; margin-left: 14px; }
+.th-ev-head { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }
+.th-ev-head .th-jump { margin-left: auto; }
+.th-q { margin: 4px 0; white-space: pre-wrap; font-size: 13px; }
+.th-a { margin-top: 4px; }
+.th-compose { display: flex; gap: 8px; align-items: flex-end; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; }
+.th-compose textarea { flex: 1; resize: vertical; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
