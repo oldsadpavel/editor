@@ -715,6 +715,28 @@ function watchQueue(s: ChatSession) {
   }
 }
 
+/** Finished tasks: the last 30 minutes, at most 20 — running ones always stay (an old agent may still work). */
+function keepTasks(tasks: BgTask[]): BgTask[] {
+  const done = tasks.filter((x) => x.status !== 'running' && Date.now() - x.startedAt < 30 * 60_000).slice(-20);
+  return tasks.filter((x) => x.status === 'running' || done.includes(x));
+}
+
+/**
+ * SendMessage to a finished agent resumes it («Resuming agent …», resumedAgentId) — the SDK sends no new task_started,
+ * so the task would stay «finished» while the agent works for half an hour more.
+ */
+function resumedAgent(s: ChatSession, block: any) {
+  const c = block.content;
+  const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: any) => x?.text ?? '').join('\n') : '';
+  const id = text.match(/"resumedAgentId"\s*:\s*"([^"]+)"/)?.[1];
+  if (!id) return;
+  const t = s.tasks.find((x) => x.id === id);
+  if (t) Object.assign(t, { status: 'running', progress: 'возобновлён', startedAt: t.startedAt });
+  else s.tasks = keepTasks([...s.tasks, { id, description: 'Агент (возобновлён)', status: 'running', startedAt: Date.now(), kind: 'agent' }]);
+  s.publish(true);
+  taskbar.chatsChanged(anyBusy(), false);
+}
+
 /** The answer is complete: stop spinners, mark the chat done (unread), apply a pending restart. */
 function settleTurn(s: ChatSession) {
   if (s.awaitingQueued) clearTimeout(s.awaitingQueued);
@@ -812,6 +834,7 @@ function handleMessage(s: ChatSession, m: SDKMessage) {
       const content = (m as any).message?.content;
       if (Array.isArray(content) && content.some((b: any) => b.type === 'tool_result')) {
         s.builder.ingest({ type: 'user', message: { content: content.filter((b: any) => b.type === 'tool_result') }, timestamp: now });
+        for (const b of content) if (b.type === 'tool_result') resumedAgent(s, b);
         s.publish();
       }
       return;
@@ -885,6 +908,8 @@ function handleMessage(s: ChatSession, m: SDKMessage) {
       if (sm.subtype === 'task_progress') {
         const t = s.tasks.find((x) => x.id === sm.task_id);
         if (t) {
+          // progress from a task marked finished: it was resumed (SendMessage) and works again
+          if (t.status !== 'running') t.status = 'running';
           t.progress = `${sm.summary ? sm.summary + ' · ' : ''}${sm.usage?.tool_uses ?? 0} действий · ${Math.round((sm.usage?.total_tokens ?? 0) / 1000)}k токенов`;
           s.publish();
         }
@@ -892,7 +917,7 @@ function handleMessage(s: ChatSession, m: SDKMessage) {
       if (sm.subtype === 'task_notification') {
         const t = s.tasks.find((x) => x.id === sm.task_id) ?? { id: sm.task_id, description: sm.summary ?? '', startedAt: Date.now(), status: 'running' as const };
         Object.assign(t, { status: sm.status, summary: sm.summary, outputFile: sm.output_file });
-        s.tasks = [...s.tasks.filter((x) => x.id !== t.id), t].filter((x) => x.status === 'running' || Date.now() - x.startedAt < 30 * 60_000).slice(-20);
+        s.tasks = keepTasks([...s.tasks.filter((x) => x.id !== t.id), t]);
         s.publish(true);
         taskbar.chatsChanged(anyBusy(), false);
       }
