@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatSnapshot } from '../../shared/types';
-import { focusChatTurn, sendPrompt, toast } from '../store';
+import { focusChatTurn, isTurnUnread, markTurnRead, sendPrompt, toast, useStore } from '../store';
 import { type QTask, type TaskEvent, isNewAnswer, markThreadSeen, threadSeen } from '../threads';
 import { Markdown, formatTime } from '../util';
 
@@ -35,12 +35,15 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
     window.addEventListener('open-qtag', on);
     return () => window.removeEventListener('open-qtag', on);
   }, [tasks]);
+  useStore((s) => s.readsV); // an answer read in the chat stops being «новое» here too
   const seen = threadSeen(chat.sessionId, tasks);
-  const recent = tasks.filter((t) => Date.now() - t.lastAt < RECENT_MS || t.status === 'work' || t.status === 'wait' || t.status === 'ask' || isNewAnswer(t, seen));
+  // «новое» = an answer after the last look at this task that you haven't read in the chat either
+  const isNew = (t: QTask) => isNewAnswer(t, seen) && t.events.some((e) => e.kind === 'answer' && e.at > (seen[t.tag] ?? 0) && !!chat.turns[e.turnIndex] && isTurnUnread(chat.sessionId, chat.turns[e.turnIndex]));
+  const recent = tasks.filter((t) => Date.now() - t.lastAt < RECENT_MS || t.status === 'work' || t.status === 'wait' || t.status === 'ask' || isNew(t));
   const list = old ? tasks : recent;
   const ready = recent.filter((t) => t.status === 'done').length;
   const need = recent.filter((t) => t.status === 'ask').length;
-  const fresh = tasks.filter((t) => isNewAnswer(t, seen)).length;
+  const fresh = tasks.filter((t) => isNew(t)).length;
   const toggle = () => {
     setOpen(!open);
     localStorage.setItem('mpi.threadsOpen', open ? '0' : '1');
@@ -55,12 +58,12 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
       </div>
       {open &&
         list.map((t) => (
-          <div key={t.tag} className={`th-row q-${t.status} ${isNewAnswer(t, seen) ? 'fresh' : ''}`} onClick={() => setShown(t.tag)} title="Открыть: вопрос и все ответы на него; можно продолжить">
+          <div key={t.tag} className={`th-row q-${t.status} ${isNew(t) ? 'fresh' : ''}`} onClick={() => setShown(t.tag)} title="Открыть: вопрос и все ответы на него; можно продолжить">
             <span className="th-state" title={Q_STATE[t.status].label}>
               {Q_STATE[t.status].icon}
             </span>
             <span className="th-title">{short(t.question)}</span>
-            {isNewAnswer(t, seen) && <span className="th-badge">новое</span>}
+            {isNew(t) && <span className="th-badge">новое</span>}
             <span className="muted small th-time">{formatTime(t.lastAt)}</span>
           </div>
         ))}
@@ -75,6 +78,8 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
           task={current}
           onClose={() => {
             markThreadSeen(chat.sessionId, current.tag);
+            // read here = read in the chat as well
+            for (const e of current.events) if (e.kind === 'answer' && chat.turns[e.turnIndex]) markTurnRead(chat.sessionId, chat.turns[e.turnIndex].id);
             setShown(null);
             bump((x) => x + 1);
           }}
