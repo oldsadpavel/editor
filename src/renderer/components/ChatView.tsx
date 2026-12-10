@@ -216,6 +216,29 @@ function JumpToUnread({ chat, scroller }: { chat: ChatSnapshot; scroller: React.
   );
 }
 
+/**
+ * A question sent while Claude was answering goes straight into Claude Code's own queue — there is no taking it out.
+ * «✕ отозвать» sends right after it «don't do it»: Claude gets both together and skips it; here it's crossed out.
+ */
+const withdrawnKey = (id: string) => `mpi.withdrawn.${id}`;
+function isWithdrawn(sessionId: string, m: { prompt: string; at: number }) {
+  try {
+    return (JSON.parse(localStorage.getItem(withdrawnKey(sessionId)) || '[]') as number[]).includes(m.at);
+  } catch {
+    return false;
+  }
+}
+async function withdraw(sessionId: string, m: { prompt: string; at: number }) {
+  const what = splitQTag(m.prompt).text.replace(/\s+/g, ' ').slice(0, 200);
+  const tag = splitQTag(m.prompt).tag;
+  const ok = await sendPrompt(sessionId, `Отмена: вопрос «${what}»${tag ? ` (#${tag})` : ''} не выполняй — я передумал. Если уже начал, остановись и коротко скажи, что успел сделать.`, {});
+  if (!ok) return;
+  const list = [...(JSON.parse(localStorage.getItem(withdrawnKey(sessionId)) || '[]') as number[]), m.at].slice(-100);
+  localStorage.setItem(withdrawnKey(sessionId), JSON.stringify(list));
+  set((s) => ({ readsV: (s.readsV ?? 0) + 1 })); // re-render
+  toast('Вопрос отозван — Claude его пропустит');
+}
+
 /** #qab12 of a question: click — its task in «🧵 Задачи». */
 function QTagChip({ tag }: { tag: string }) {
   return (
@@ -562,10 +585,15 @@ function TurnBody({
           !turn.prompt && turn.images > 0 && !turn.more?.length && <div className="q-text">[{turn.images} изображение]</div>
         )}
         {turn.more?.map((m, i) => (
-          <div key={i} className={`q-more ${m.pending ? 'pending' : ''}`} title={m.pending ? 'В очереди: Claude ещё не взял этот вопрос в работу' : 'Claude взял этот вопрос в работу'}>
+          <div key={i} className={`q-more ${m.pending ? 'pending' : ''} ${isWithdrawn(sessionId, m) ? 'withdrawn' : ''}`} title={m.pending ? 'В очереди: Claude ещё не взял этот вопрос в работу' : 'Claude взял этот вопрос в работу'}>
             <div className="q-label">
               Вопрос {i + 2} из {turn.more!.length + 1} · {formatTime(m.at)} ·{' '}
-              {m.pending ? '⏳ в очереди — Claude ещё не взял' : '✓ взят в работу — ответ общий'}
+              {isWithdrawn(sessionId, m) ? '✕ отозван — Claude его пропустит' : m.pending ? '⏳ в очереди — Claude ещё не взял' : '✓ взят в работу — ответ общий'}
+              {m.pending && !isWithdrawn(sessionId, m) && (
+                <button className="btn small q-withdraw" title="Передумал: Claude пропустит этот вопрос" onClick={(e) => (e.stopPropagation(), void withdraw(sessionId, m))}>
+                  ✕ отозвать
+                </button>
+              )}
             </div>
             {m.prompt && <PromptText prompt={m.prompt} cwd={cwd} />}
             {m.attachments?.length ? <TurnAttachments sessionId={sessionId} list={m.attachments} /> : null}

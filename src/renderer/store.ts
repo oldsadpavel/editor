@@ -114,6 +114,7 @@ export interface Store {
   readsV?: number;
   /** «📥 Очередь»: questions waiting to be sent one by one (chat id → items). */
   queues: Record<string, QueuedPrompt[]>;
+  queuePaused?: Record<string, boolean>;
   help?: string;
   toast?: { text: string; kind: 'info' | 'error'; nonce: number };
   lightbox?: { items: LightboxItem[]; index: number };
@@ -139,6 +140,7 @@ export interface Store {
 
 let state: Store = {
   queues: loadQueues(),
+  queuePaused: Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith('mpi.queuePaused.')).map((k) => [k.slice('mpi.queuePaused.'.length), true])),
   agents: [],
   gitFiles: {},
   gitBranches: {},
@@ -645,6 +647,7 @@ export interface QueuedPrompt {
   attachments: string[];
   at: number;
 }
+const queueSentAt = new Map<string, number>();
 function loadQueues(): Record<string, QueuedPrompt[]> {
   const out: Record<string, QueuedPrompt[]> = {};
   try {
@@ -666,7 +669,27 @@ function saveQueue(id: string, list: QueuedPrompt[]) {
 }
 export const queueOf = (id: string, s: Store = state) => s.queues[id] ?? [];
 export function enqueue(id: string, text: string, attachments: string[] = []) {
+  // started by hand while there is no limit: hold it — a list of tasks to send when you say
+  // (a new queue under the limit goes by itself after the reset)
+  if (!queueOf(id).length) setQueuePaused(id, !limitedUntil());
   saveQueue(id, [...queueOf(id), { id: Math.random().toString(36).slice(2, 10), text, attachments, at: Date.now() }]);
+}
+/** A paused queue keeps its questions until «▶ отправлять» (or «отправить следующий»). */
+export const isQueuePaused = (id: string, s: Store = state) => !!s.queuePaused?.[id];
+export function setQueuePaused(id: string, on: boolean) {
+  if (on) localStorage.setItem(`mpi.queuePaused.${id}`, '1');
+  else localStorage.removeItem(`mpi.queuePaused.${id}`);
+  set((s) => ({ queuePaused: { ...s.queuePaused, [id]: on } }));
+}
+/** «Отправить следующий»: the first question now (if the chat is answering, Claude Code queues it behind). */
+export function sendQueuedNow(id: string) {
+  const next = queueOf(id)[0];
+  if (!next) return;
+  unqueue(id, next.id);
+  queueSentAt.set(id, Date.now());
+  void sendPrompt(id, next.text, { attachments: next.attachments }).then((ok) => {
+    if (!ok) saveQueue(id, [next, ...queueOf(id)]);
+  });
 }
 export function unqueue(id: string, qid: string) {
   saveQueue(id, queueOf(id).filter((q) => q.id !== qid));
@@ -682,13 +705,12 @@ export function limitedUntil(s: Store = state): number | undefined {
   const at = Math.max(0, ...Object.values(s.chats).map((c) => c?.limitResumeAt ?? 0));
   return at > Date.now() ? at : undefined;
 }
-const queueSentAt = new Map<string, number>();
 setInterval(() => {
   if (limitedUntil()) return;
   for (const [id, list] of Object.entries(state.queues)) {
     const c = state.chats[id];
     const next = list[0];
-    if (!c || !next) continue;
+    if (!c || !next || isQueuePaused(id)) continue;
     // free: not answering, not waiting for you, no «продолжай» of a cut-off answer still to go first
     if (c.status === 'running' || c.status === 'waiting' || c.limitResumeAt || c.compacting) continue;
     if (Date.now() - (queueSentAt.get(id) ?? 0) < 8000) continue;
