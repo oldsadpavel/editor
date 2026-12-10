@@ -20,6 +20,28 @@ export function splitReply(prompt: string): { question: string; quote: string; p
 
 /** The question as the user wrote it (without a reply quote). */
 export const ownQuestion = (prompt: string) => splitReply(prompt)?.rest ?? prompt;
+
+/**
+ * A readable topic name from a question: without the #q tag, the attachment list, paths and links; the first phrase,
+ * cut at a word. A background-task note names it by its summary (Agent "X" finished → X). Empty — nothing usable.
+ */
+export function topicTitle(prompt: string, max = 40): string {
+  const note = prompt.trimStart().startsWith('<task-notification>');
+  // a background command's note says nothing about the topic
+  if (note && /<summary>s*Background command/i.test(prompt)) return '';
+  let t = note ? (prompt.match(/<summary>([\s\S]*?)<\/summary>/)?.[1] ?? '').replace(/^(?:Background )?(?:agent|command|task)\s+"?([^"]+)"?\s+(?:finished|completed|failed|was stopped).*$/i, '$1') : ownQuestion(prompt);
+  t = t
+    .replace(/\s*#q[0-9a-z]{4}\b/g, '')
+    .replace(/(?:^|\n)\s*Вложения:[\s\S]*$/, '')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/]+){2,}/g, '')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/[<>]/g, '');
+  t = norm(t.split(/(?<=[.!?])\s|\n/)[0] ?? t);
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  return cut.slice(0, cut.lastIndexOf(' ') > max * 0.6 ? cut.lastIndexOf(' ') : max).replace(/[\s,.:;—-]+$/, '') + '…';
+}
+const isNote = (p: string) => p.trimStart().startsWith('<task-notification>');
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 export interface Topic {
@@ -168,8 +190,12 @@ export function computeTopics(turns: Turn[], manual: Record<string, string> | un
     const rootTurn = turns.find((t) => t.id === root);
     const why = new Set<string>();
     for (const id of ids) for (const r of reasons.get(id) ?? []) why.add(r);
-    // the first question names the topic; without text (a background-task note) — what ties it together
-    const name = named ?? (norm(ownQuestion(rootTurn?.prompt ?? '')).slice(0, 40) || [...why].find((w) => !w.startsWith('↩'))?.replace(/^(память|файл|страница) /, '').replace(/\.md$/, '') || 'тема');
+    // the first question of the user names the topic; only notes — the first one's summary; else what ties it together
+    const own = ids.map((id) => turns.find((t) => t.id === id)).filter((t): t is Turn => !!t);
+    const fromQuestion = own.filter((t) => !isNote(t.prompt)).map((t) => topicTitle(t.prompt)).find(Boolean);
+    const fromNote = own.map((t) => (isNote(t.prompt) ? topicTitle(t.prompt) : '')).find(Boolean);
+    const name = named ?? (fromQuestion || fromNote || [...why].find((w) => !w.startsWith('↩'))?.replace(/^(память|файл|страница) /, '').replace(/\.md$/, '') || 'тема');
+    void rootTurn;
     if (named) why.add('вручную');
     const topic = { key: named ? 'n:' + named : root, name, color: colorOf(named ? 'n:' + named : root), size: ids.length, reasons: [...why].slice(0, 8) };
     for (const id of ids) out.set(id, topic);
