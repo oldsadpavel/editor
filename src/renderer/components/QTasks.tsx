@@ -38,7 +38,7 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
   useStore((s) => s.readsV); // an answer read in the chat stops being «новое» here too
   const seen = threadSeen(chat.sessionId, tasks);
   // «новое» = an answer after the last look at this task that you haven't read in the chat either
-  const isNew = (t: QTask) => isNewAnswer(t, seen) && t.events.some((e) => e.kind === 'answer' && e.at > (seen[t.tag] ?? 0) && !!chat.turns[e.turnIndex] && isTurnUnread(chat.sessionId, chat.turns[e.turnIndex]));
+  const isNew = (t: QTask) => isNewAnswer(t, seen) && t.events.some((e) => e.kind === 'answer' && e.status !== 'work' && e.at > (seen[t.tag] ?? 0) && !!chat.turns[e.turnIndex] && isTurnUnread(chat.sessionId, chat.turns[e.turnIndex]));
   const recent = tasks.filter((t) => Date.now() - t.lastAt < RECENT_MS || t.status === 'work' || t.status === 'wait' || t.status === 'ask' || isNew(t));
   const list = old ? tasks : recent;
   const ready = recent.filter((t) => t.status === 'done').length;

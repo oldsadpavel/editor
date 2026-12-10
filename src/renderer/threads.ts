@@ -159,6 +159,15 @@ export interface QTask {
 /** «Передал агенту», «агент работает», «пришлю отчёт» — work handed over, not done. */
 const HANDED_OFF = /(?:пере|от)дал[аи]? (?:задачу )?агент|агент[уы]? (?:работа|переда)|пока ничего|пришлю отч[её]т|когда агент закончит|агент закончит|в работе у агента/i;
 
+/** A turn that only hands work to an agent («передал агенту, пришлю отчёт») — not an answer to read yet. */
+export function isHandoffOnly(turn: Turn): boolean {
+  const toAgent = turn.items.some((i) => i.kind === 'tool' && (i.name === 'Agent' || i.name === 'Task' || i.name === 'SendMessage'));
+  if (!toAgent) return false;
+  // nothing to read or do yet: it opens with «Передал агенту…», or «👉 Тебе сделать» says «Пока ничего»
+  const text = turnText(turn);
+  return /^\s*(?:#+\s*)?(?:\*\*)?(?:пере|от)дал[аи]? (?:задачу |правк\S* )?агент/i.test(text) || /^\s*(?:#+\s*)?(?:👉\s*)?Тебе сделать\**\s*\n+\s*Пока ничего/i.test(text);
+}
+
 /**
  * Grouped by the #q tags. Claude doesn't always mark its answers (long chats keep their habits), so besides the tag
  * lines it also counts:
@@ -200,7 +209,8 @@ export function computeTasks(turns: Turn[]): QTask[] {
     const reported = new Set<string>();
     for (const id of reportOf) for (const tag of agentTags.get(id) ?? []) reported.add(tag);
     for (const id of reportOf) agentTags.delete(id);
-    const handedOff = handedTo.size > 0 || HANDED_OFF.test(answer);
+    // only handed over (nothing to read yet): the same rule as for unread answers
+    const handedOff = isHandoffOnly(turn);
     const segs = tagSegments(answer).filter((x) => byTag.has(x.tag));
     for (const x of segs) add(x.tag, { kind: 'answer', turnIndex: i, at, text: x.text, status: x.status, live: turn.live });
     if (answer) {
@@ -208,7 +218,7 @@ export function computeTasks(turns: Turn[]): QTask[] {
       // the questions of this turn without a block of their own: the whole answer, done or only handed over
       for (const tag of askedHere.filter((t) => !segs.some((x) => x.tag === t))) add(tag, { kind: 'answer', turnIndex: i, at, text: answer, status: status ?? (handedOff ? 'work' : 'done'), live: turn.live });
       // an agent's report: for what was handed to it (still working on something — ⏳)
-      if (!segs.length) for (const tag of reported) if (!askedHere.includes(tag)) add(tag, { kind: 'answer', turnIndex: i, at, text: answer, status: status ?? (HANDED_OFF.test(answer) ? 'work' : 'done'), live: turn.live });
+      if (!segs.length) for (const tag of reported) if (!askedHere.includes(tag)) add(tag, { kind: 'answer', turnIndex: i, at, text: answer, status: status ?? (handedOff ? 'work' : 'done'), live: turn.live });
     }
     // what this turn handed to agents waits for their reports
     for (const id of handedTo) {
@@ -222,4 +232,5 @@ export function computeTasks(turns: Turn[]): QTask[] {
   return [...byTag.values()].sort((a, b) => b.lastAt - a.lastAt);
 }
 
-export const isNewAnswer = (t: QTask, seen: Record<string, number>) => t.events.some((e) => e.kind === 'answer' && e.at > (seen[t.tag] ?? 0));
+/** A new answer: after the last look, and a real one — «передал агенту» (⏳) isn't news yet, the report will be. */
+export const isNewAnswer = (t: QTask, seen: Record<string, number>) => t.events.some((e) => e.kind === 'answer' && e.status !== 'work' && e.at > (seen[t.tag] ?? 0));

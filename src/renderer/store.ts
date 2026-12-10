@@ -1,4 +1,5 @@
 import { useRef, useSyncExternalStore } from 'react';
+import { isHandoffOnly } from './threads';
 import { tagQuestion } from '../shared/qtag';
 import type { AgentId, AgentInfo, Task } from '../shared/types';
 import type {
@@ -657,6 +658,8 @@ function readMarks(id: string): ReadMarks {
 /** A finished answer you haven't scrolled to yet. */
 export function isTurnUnread(id: string, turn: Turn) {
   if (turn.live || !turn.answeredAt || !turn.items.some((i) => i.kind === 'text')) return false;
+  // «передал агенту, пришлю отчёт» isn't an answer to read — the agent's report will be
+  if (isHandoffOnly(turn)) return false;
   const r = readMarks(id);
   if (turn.answeredAt <= r.base) return false;
   const readTo = r.at?.[turn.id];
