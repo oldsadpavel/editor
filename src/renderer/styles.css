@@ -1183,8 +1183,8 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 @keyframes working-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 
 /* 🧵 Поручения агентам */
-.threads-bar { margin: 4px 8px 0; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); font-size: 12.5px; }
-.threads-bar .th-head { padding: 5px 10px; cursor: pointer; user-select: none; }
+.threads-bar { flex: none; margin: 4px 10px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg2); font-size: 12.5px; max-height: 40vh; overflow-y: auto; }
+.threads-bar .th-head { padding: 4px 10px; cursor: pointer; user-select: none; }
 .threads-bar .th-new { color: #8fe0a8; font-weight: 600; }
 .th-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-top: 1px solid rgba(255, 255, 255, 0.04); cursor: pointer; }
 .th-row:hover { background: rgba(255, 255, 255, 0.04); }
