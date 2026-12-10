@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ChatSpend, CronJob } from '../../shared/types';
 import { call } from '../api';
-import { get, openChat, saveApp, set, useStore } from '../store';
+import { focusChatTurn, get, openChat, saveApp, set, useStore } from '../store';
+import { topicTitle } from '../topics';
 import { formatTime } from '../util';
 import { ContextMenu } from './ContextMenu';
 
@@ -32,6 +33,8 @@ export function StatsModal() {
   const used = usage?.session?.percent;
   const share = (est: number) => (total ? (used !== undefined ? (est / total) * used : (est / total) * 100) : 0);
   const active = cron?.filter((j) => j.state === 'active').length ?? 0;
+  const asked = (c: ChatSpend) => (c.points ?? []).filter((p) => !isNote(p.prompt)).length;
+  const askedAll = spend?.reduce((a, c) => a + asked(c), 0) ?? 0;
   return (
     <div className="modal-bg" onMouseDown={close}>
       <div className="modal stats-modal" onMouseDown={(e) => e.stopPropagation()}>
@@ -51,7 +54,8 @@ export function StatsModal() {
             <div className="muted small">
               Окно с {new Date(since).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
               {resets ? ` до ${new Date(resets).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
-              {used !== undefined ? ` · использовано ${pct(used)} 5-часового лимита` : ''} · доля чата — по оценке стоимости токенов (Opus в 5 раз дороже Sonnet) · только открытые чаты
+              {used !== undefined ? ` · использовано ${pct(used)} 5-часового лимита` : ''}
+              {spend ? ` · ${askedAll} ${plural(askedAll)} за окно` : ''} · доля чата — по оценке стоимости токенов (Opus в 5 раз дороже Sonnet) · только открытые чаты
             </div>
             {!spend ? (
               <div className="muted">Считаю…</div>
@@ -69,6 +73,9 @@ export function StatsModal() {
                       <b className="stats-title">{c.title}</b>
                       <span className="muted small">{c.cwd.split(/[\\/]/).pop()}</span>
                       <span className="grow" />
+                      <span className="muted small" title="Ваших вопросов в этом окне (без отчётов фоновых задач)">
+                        {asked(c)} {plural(asked(c))}
+                      </span>
                       <span title="Доля 5-часового лимита (оценка)">{pct(share(c.est))}</span>
                       <span className="muted small" title="Токены: вход + выход + кэш">
                         {fmtTok(c.tokens.input + c.tokens.output + c.tokens.cacheRead + c.tokens.cacheWrite)} ток.
@@ -191,6 +198,7 @@ function SpendTimeline({ spend, since, share, small }: { spend: ChatSpend[]; sin
           </div>
         ))}
       </div>
+      <QuestionDots chats={small ? spend : [...top]} colors={small ? [SERIES[0]] : SERIES} since={since} share={share} />
       <div className="spend-tl-axis muted small">
         {cols.map((c, i) => (
           <span key={i}>{i % 4 === 0 ? hm(c.at) : ''}</span>
@@ -234,6 +242,44 @@ function SpendTimeline({ spend, since, share, small }: { spend: ChatSpend[]; sin
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+const isNote = (p: string) => p.trimStart().startsWith('<task-notification>');
+const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'вопрос' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'вопроса' : 'вопросов');
+
+/**
+ * Every request of the window as a dot on the time axis, a lane per chat: the bigger, the more tokens it ate; hollow —
+ * a background task's report. Hover — what it was and what it cost; click — that question in the chat.
+ */
+function QuestionDots({ chats, colors, since, share }: { chats: ChatSpend[]; colors: string[]; since: number; share: (est: number) => number }) {
+  const lanes = chats.filter((c) => c.points?.length);
+  if (!lanes.length) return null;
+  const maxTok = Math.max(1, ...lanes.flatMap((c) => c.points!.map((p) => p.tokens)));
+  const open = (c: ChatSpend, at: number) => {
+    set({ statsOpen: undefined });
+    void openChat(c.id).then(() => setTimeout(() => focusChatTurn(c.id, at), 300));
+  };
+  return (
+    <div className="q-dots" style={{ height: lanes.length * 14 + 4 }}>
+      {lanes.map((c, k) =>
+        c.points!.map((p, i) => {
+          const x = Math.max(0, Math.min(1, (p.startedAt - since) / WINDOW));
+          const d = 5 + Math.round(Math.sqrt(p.tokens / maxTok) * 9);
+          const note = isNote(p.prompt);
+          const what = topicTitle(p.prompt, 90) || (note ? 'отчёт фоновой задачи' : '(без текста)');
+          return (
+            <span
+              key={c.id + i}
+              className={`q-dot ${note ? 'note' : ''}`}
+              style={{ left: `${x * 100}%`, top: 2 + k * 14 + 7, width: d, height: d, ['--c' as string]: colors[k] ?? OTHER }}
+              title={`${hm(p.startedAt)} · ${c.title}\n${note ? '🔔 ' : ''}${what}\n${fmtTok(p.tokens)} ток. · ≈$${p.est.toFixed(2)} · ${pct(share(p.est))} лимита\nНажмите — открыть этот вопрос в чате`}
+              onClick={() => open(c, p.startedAt)}
+            />
+          );
+        }),
+      )}
     </div>
   );
 }

@@ -2007,6 +2007,7 @@ export function usageStats(since: number): ChatSpend[] {
       chat.turns.push({ startedAt: t.startedAt, prompt: (t.prompt || t.more?.[0]?.prompt || '').slice(0, 200), est, tokens: tok, tools: tools.length, model: t.models?.[0] });
     }
     if (chat.est > 0) {
+      chat.points = [...chat.turns].sort((a, b) => a.startedAt - b.startedAt).map(({ startedAt, prompt, est, tokens }) => ({ startedAt, prompt, est, tokens }));
       chat.turns.sort((a, b) => b.est - a.est);
       chat.turns = chat.turns.slice(0, 8);
       out.push(chat);

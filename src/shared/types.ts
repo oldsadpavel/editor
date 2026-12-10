@@ -763,6 +763,8 @@ export interface ChatSpend {
   turns: { startedAt: number; prompt: string; est: number; tokens: number; tools: number; model?: string }[];
   /** Estimated cost per 15 minutes of the window, from its start. */
   timeline: number[];
+  /** Every question of the window in time order (for the count and the dots on the timeline). */
+  points?: { startedAt: number; prompt: string; est: number; tokens: number }[];
 }
 
 /** A scheduled prompt of a chat (CronCreate / ScheduleWakeup): what, when, still alive or not. */
