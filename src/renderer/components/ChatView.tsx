@@ -207,8 +207,10 @@ function JumpToUnread({ chat, scroller }: { chat: ChatSnapshot; scroller: React.
       style={pos}
       title="Перейти к ответу, который вы ещё не прочитали"
       onClick={() => {
-        // opens the answer (folded ones too) and brings it into view
+        // opens the answer (folded ones too) and brings it into view; you went there on purpose — it's read,
+        // and the button moves on to the next new answer instead of pointing back at this one
         focusChatTurn(chat.sessionId, first.startedAt);
+        markTurnRead(chat.sessionId, first.id);
       }}
     >
       {where === 'up' ? '↑' : '↓'} {n} {n === 1 ? 'новый ответ' : n < 5 ? 'новых ответа' : 'новых ответов'}
@@ -1004,19 +1006,30 @@ function TurnRow({
     // a folded answer isn't read yet: only an open one, scrolled to
     if (!unread || !open || !el) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // read = the end of the answer (or most of it) stayed on screen for a moment while the window is in front
-    const io = new IntersectionObserver(
-      ([e]) => {
-        clearTimeout(timer);
-        const endSeen = e.isIntersecting && (e.intersectionRatio > 0.6 || (e.rootBounds ? e.boundingClientRect.bottom <= e.rootBounds.bottom + 4 : false));
-        if (endSeen) timer = setTimeout(() => document.hasFocus() && document.visibilityState === 'visible' && markTurnRead(sessionId, turn.id), 600);
-      },
-      { threshold: [0, 0.25, 0.5, 0.6, 0.75, 1] },
-    );
-    io.observe(el);
+    let box: HTMLElement | null = el.parentElement;
+    while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    // read = the end of the answer (or most of it) stayed on screen for a moment while the window is in front.
+    // Checked on every scroll, not by IntersectionObserver thresholds: a tall answer never crosses them while you
+    // scroll through it, so its end coming into view went unnoticed and it stayed «new».
+    const seen = () => {
+      const r = el.getBoundingClientRect();
+      const b = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+      const visible = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
+      return visible > 0 && (r.bottom <= b.bottom + 4 || visible > 0.6 * r.height);
+    };
+    const check = () => {
+      clearTimeout(timer);
+      if (seen()) timer = setTimeout(() => seen() && document.hasFocus() && document.visibilityState === 'visible' && markTurnRead(sessionId, turn.id), 600);
+    };
+    check();
+    box?.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('focus', check);
+    const t = setInterval(check, 2000); // content growing / window focus changes without a scroll
     return () => {
       clearTimeout(timer);
-      io.disconnect();
+      clearInterval(t);
+      box?.removeEventListener('scroll', check);
+      window.removeEventListener('focus', check);
     };
   }, [unread, open, sessionId, turn.id]);
   useEffect(() => {
