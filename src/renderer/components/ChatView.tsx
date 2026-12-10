@@ -9,6 +9,7 @@ import { call, fileUrl } from '../api';
 import { isImage, pasteHasFiles, readPastedFiles } from '../clipboard';
 import { isFavorite, openFavorite, removeFavorite, toggleFavorite } from '../favorites';
 import { PlanCard, ShellCard, TasksBar, ThinkingBlock, TodoCard, ToolDetails, openClaudeConfig, rewindTo } from './ChatExtras';
+import { isTurnUnread, markTurnRead, unreadTurns } from '../store';
 import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
 import { Markdown, basename, formatDuration, formatTime, plural, relPath } from '../util';
 import { DeployCard } from './Panels';
@@ -165,6 +166,54 @@ function taskNotes(prompt: string): TaskNote[] | null {
 const NOTE_STATUS: Record<string, string> = { completed: '✓ завершена', failed: '✕ с ошибкой', killed: '⏹ остановлена', running: '⏳ идёт' };
 
 /** One line for the turn head: what finished, without the XML. */
+
+/**
+ * «↑ 2 новых ответа»: answers you haven't scrolled to yet. Shown in the chat you're in when the first of them is off
+ * screen; a click brings it into view (it then counts as read).
+ */
+function JumpToUnread({ chat, scroller }: { chat: ChatSnapshot; scroller: React.RefObject<HTMLDivElement | null> }) {
+  const unread = useStore((s) => (s.readsV, unreadTurns(chat.sessionId, s)));
+  const [where, setWhere] = useState<'up' | 'down' | null>(null);
+  const [pos, setPos] = useState<React.CSSProperties>({});
+  const first = unread[0];
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || !first) return void setWhere(null);
+    const check = () => {
+      const el = box.querySelector(`[data-turn-id="${CSS.escape(first.id)}"]`) as HTMLElement | null;
+      if (!el) return setWhere('up'); // not rendered yet (an earlier page of the chat)
+      const b = box.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const w = r.bottom < b.top + 40 ? 'up' : r.top > b.bottom - 40 ? 'down' : null;
+      setWhere(w);
+      // over the scrolling area itself (not the toolbar), at its top or bottom edge
+      const parent = box.offsetParent as HTMLElement | null;
+      if (parent) setPos(w === 'down' ? { bottom: parent.clientHeight - (box.offsetTop + box.clientHeight) + 10 } : { top: box.offsetTop + 10 });
+    };
+    check();
+    box.addEventListener('scroll', check, { passive: true });
+    const t = setInterval(check, 1500);
+    return () => {
+      box.removeEventListener('scroll', check);
+      clearInterval(t);
+    };
+  }, [scroller, first?.id]);
+  if (!first || !where) return null;
+  const n = unread.length;
+  return (
+    <button
+      className={`jump-unread ${where}`}
+      style={pos}
+      title="Перейти к ответу, который вы ещё не прочитали"
+      onClick={() => {
+        // opens the answer (folded ones too) and brings it into view
+        focusChatTurn(chat.sessionId, first.startedAt);
+      }}
+    >
+      {where === 'up' ? '↑' : '↓'} {n} {n === 1 ? 'новый ответ' : n < 5 ? 'новых ответа' : 'новых ответов'}
+    </button>
+  );
+}
 
 /** #qab12 of a question: click — its task in «🧵 Задачи». */
 function QTagChip({ tag }: { tag: string }) {
@@ -918,6 +967,27 @@ function TurnRow({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [bodyTab, setBodyTab] = useState<BodyTab>('answer');
+  const unread = useStore((s) => (s.readsV, isTurnUnread(sessionId, turn)));
+  useEffect(() => {
+    const el = ref.current;
+    // a folded answer isn't read yet: only an open one, scrolled to
+    if (!unread || !open || !el) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // read = the end of the answer (or most of it) stayed on screen for a moment while the window is in front
+    const io = new IntersectionObserver(
+      ([e]) => {
+        clearTimeout(timer);
+        const endSeen = e.isIntersecting && (e.intersectionRatio > 0.6 || (e.rootBounds ? e.boundingClientRect.bottom <= e.rootBounds.bottom + 4 : false));
+        if (endSeen) timer = setTimeout(() => document.hasFocus() && document.visibilityState === 'visible' && markTurnRead(sessionId, turn.id), 600);
+      },
+      { threshold: [0, 0.25, 0.5, 0.6, 0.75, 1] },
+    );
+    io.observe(el);
+    return () => {
+      clearTimeout(timer);
+      io.disconnect();
+    };
+  }, [unread, open, sessionId, turn.id]);
   useEffect(() => {
     if (highlight) ref.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [highlight]);
@@ -928,7 +998,7 @@ function TurnRow({
   };
   const chatTitle = useStore((s) => s.chats[sessionId]?.title);
   return (
-    <div className={`turn ${open ? 'open' : ''} ${turn.live ? 'live' : ''} ${turn.error ? 'failed' : ''} ${highlight ? 'flash' : ''} ${topic ? 'has-topic' : ''}`} ref={ref} style={topic ? ({ '--topic': topic.color } as React.CSSProperties) : undefined}>
+    <div data-turn-id={turn.id} className={`turn ${open ? 'open' : ''} ${turn.live ? 'live' : ''} ${turn.error ? 'failed' : ''} ${highlight ? 'flash' : ''} ${topic ? 'has-topic' : ''} ${unread ? 'unread' : ''}`} ref={ref} style={topic ? ({ '--topic': topic.color } as React.CSSProperties) : undefined}>
       <div className="turn-head" onClick={onToggle}>
         <span className="twisty">{open ? '▾' : '▸'}</span>
         <span className="turn-q">
@@ -2056,6 +2126,7 @@ export function ChatView({ chat }: { chat: ChatSnapshot }) {
         </div>
       )}
       {chat.compacting && <CompactBar state={chat.compacting} />}
+      <JumpToUnread chat={chat} scroller={scroller} />
       <div
         className="chat-scroll"
         ref={scroller}

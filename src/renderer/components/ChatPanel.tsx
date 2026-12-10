@@ -1,13 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChatSnapshot, SessionInfo } from '../../shared/types';
 import { call } from '../api';
-import { MAX_CHAT_PANES, closeChat, closePane, focusPane, newChatBeside, openChatBeside, setUi, toast, isUnread, loadSessions, newChat, openChat, renameChat, saveApp, shownStatus, useStore } from '../store';
+import { MAX_CHAT_PANES, closeChat, closePane, focusPane, newChatBeside, openChatBeside, setUi, toast, isUnread, unreadTurns, loadSessions, newChat, openChat, renameChat, saveApp, shownStatus, useStore } from '../store';
 import { Help, basename, formatTime } from '../util';
 import { ChatView, compactEstimateMs } from './ChatView';
 import { AGENT_NAME, AGENT_SHORT } from './Agents';
 import { BlockHandle } from './Layout';
 import { TabStrip, middleClose } from './Tabs';
 import { ContextMenu, type MenuItem } from './ContextMenu';
+
+/** How many finished answers of the chat you haven't scrolled to yet. */
+export function UnreadCount({ id }: { id: string }) {
+  const n = useStore((s) => (s.readsV, unreadTurns(id, s).length));
+  return n ? (
+    <span className="unread-n" title={`Непрочитанных ответов: ${n} — прочитаются, когда долистаете до них`}>
+      {n}
+    </span>
+  ) : null;
+}
 
 export function StatusDot({ id, status }: { id: string; status?: ChatSnapshot['status'] }) {
   const unread = useStore((s) => isUnread(id, s));
@@ -229,6 +239,7 @@ export function ChatPanel() {
               {...middleClose(() => closeChat(id))}
             >
               <StatusDot id={id} status={shownStatus(c)} />
+              <UnreadCount id={id} />
               {panes.includes(id) && <span className="pane-badge">{panes.indexOf(id) + 1}</span>}
               {c.agent && <span className={`agent-pill agent-${c.agent}`} title={AGENT_NAME[c.agent]}>{AGENT_SHORT[c.agent]}</span>}
               {editing === id ? (
@@ -310,6 +321,7 @@ function ChatSplit({ panes, active, mode }: { panes: string[]; active?: string; 
             <div className="pane-head" title={c.cwd}>
               <span className="pane-num">{i + 1}</span>
               <StatusDot id={id} status={shownStatus(c)} />
+              <UnreadCount id={id} />
               <span className="pane-title">{c.title}</span>
               <span className="pane-proj">{basename(c.cwd)}</span>
               <button className="icon-btn" title="Оставить только этот чат" onClick={() => void saveApp({ chatPanes: [], activeChat: id })}>

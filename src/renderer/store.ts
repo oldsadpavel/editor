@@ -14,6 +14,7 @@ import type {
   Layout,
   MainBlock,
   SendOptions,
+  Turn,
   KeyScanResult,
   MainEvent,
   PanelId,
@@ -108,6 +109,8 @@ export interface Store {
   gitDialog?: import('./components/Git').GitDialog;
   /** Turn to scroll to inside a chat (from the Files tab or a problem link). */
   focusTurn?: { sessionId: string; turnId: string; nonce: number };
+  /** Bumped when an answer is marked read (unread counts recompute). */
+  readsV?: number;
   help?: string;
   toast?: { text: string; kind: 'info' | 'error'; nonce: number };
   lightbox?: { items: LightboxItem[]; index: number };
@@ -624,6 +627,45 @@ export async function closeChat(id: string) {
     return { chats };
   });
   void call('chat:close', id);
+}
+
+// --- unread answers: an answer counts as read once you scrolled to it ----------------------------------------
+interface ReadMarks {
+  /** Answers before this moment count as read (the first look at a chat doesn't light up its whole history). */
+  base: number;
+  ids: string[];
+}
+const reads = new Map<string, ReadMarks>();
+function readMarks(id: string): ReadMarks {
+  let r = reads.get(id);
+  if (r) return r;
+  try {
+    r = JSON.parse(localStorage.getItem(`mpi.read.${id}`) || 'null') as ReadMarks | undefined;
+  } catch {
+    r = undefined;
+  }
+  if (!r) {
+    r = { base: Date.now(), ids: [] };
+    localStorage.setItem(`mpi.read.${id}`, JSON.stringify(r));
+  }
+  reads.set(id, r);
+  return r;
+}
+/** A finished answer you haven't scrolled to yet. */
+export function isTurnUnread(id: string, turn: Turn) {
+  if (turn.live || !turn.answeredAt || !turn.items.some((i) => i.kind === 'text')) return false;
+  const r = readMarks(id);
+  return turn.answeredAt > r.base && !r.ids.includes(turn.id);
+}
+export function unreadTurns(id: string, s: Store = state): Turn[] {
+  return (s.chats[id]?.turns ?? []).filter((t) => isTurnUnread(id, t));
+}
+export function markTurnRead(id: string, turnId: string) {
+  const r = readMarks(id);
+  if (r.ids.includes(turnId)) return;
+  r.ids = [...r.ids, turnId].slice(-400);
+  localStorage.setItem(`mpi.read.${id}`, JSON.stringify(r));
+  set((s) => ({ readsV: (s.readsV ?? 0) + 1 }));
 }
 
 export function markSeen(id: string) {
