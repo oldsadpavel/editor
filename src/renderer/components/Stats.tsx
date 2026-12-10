@@ -250,35 +250,73 @@ const isNote = (p: string) => p.trimStart().startsWith('<task-notification>');
 const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'вопрос' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'вопроса' : 'вопросов');
 
 /**
- * Every request of the window as a dot on the time axis, a lane per chat: the bigger, the more tokens it ate; hollow —
- * a background task's report. Hover — what it was and what it cost; click — that question in the chat.
+ * Every request of the window as a point: across — when, up — how many tokens it ate (square root, so small ones
+ * don't stick to the floor); a chat's points joined by a line in its colour. Hollow — a background task's report.
+ * Hover — a tip with what it was and what it cost (our own: a native title doesn't show here); click — that question.
  */
+const QG_H = 90;
 function QuestionDots({ chats, colors, since, share }: { chats: ChatSpend[]; colors: string[]; since: number; share: (est: number) => number }) {
+  const [tip, setTip] = useState<{ k: number; i: number } | null>(null);
   const lanes = chats.filter((c) => c.points?.length);
   if (!lanes.length) return null;
   const maxTok = Math.max(1, ...lanes.flatMap((c) => c.points!.map((p) => p.tokens)));
+  const X = (at: number) => Math.max(0, Math.min(1, (at - since) / WINDOW));
+  const Y = (tok: number) => 6 + (1 - Math.sqrt(tok / maxTok)) * (QG_H - 12);
   const open = (c: ChatSpend, at: number) => {
     set({ statsOpen: undefined });
     void openChat(c.id).then(() => setTimeout(() => focusChatTurn(c.id, at), 300));
   };
+  const tc = tip ? lanes[tip.k] : undefined;
+  const tp = tc?.points![tip!.i];
   return (
-    <div className="q-dots" style={{ height: lanes.length * 14 + 4 }}>
-      {lanes.map((c, k) =>
-        c.points!.map((p, i) => {
-          const x = Math.max(0, Math.min(1, (p.startedAt - since) / WINDOW));
-          const d = 5 + Math.round(Math.sqrt(p.tokens / maxTok) * 9);
-          const note = isNote(p.prompt);
-          const what = topicTitle(p.prompt, 90) || (note ? 'отчёт фоновой задачи' : '(без текста)');
-          return (
-            <span
-              key={c.id + i}
-              className={`q-dot ${note ? 'note' : ''}`}
-              style={{ left: `${x * 100}%`, top: 2 + k * 14 + 7, width: d, height: d, ['--c' as string]: colors[k] ?? OTHER }}
-              title={`${hm(p.startedAt)} · ${c.title}\n${note ? '🔔 ' : ''}${what}\n${fmtTok(p.tokens)} ток. · ≈$${p.est.toFixed(2)} · ${pct(share(p.est))} лимита\nНажмите — открыть этот вопрос в чате`}
-              onClick={() => open(c, p.startedAt)}
+    <div className="q-graph" style={{ height: QG_H }} onMouseLeave={() => setTip(null)}>
+      <span className="q-graph-max muted">{fmtTok(maxTok)} ток.</span>
+      <svg viewBox={`0 0 1000 ${QG_H}`} preserveAspectRatio="none">
+        {lanes.map((c, k) => {
+          const pts = [...c.points!].sort((a, b) => a.startedAt - b.startedAt);
+          return pts.length > 1 ? (
+            <polyline
+              key={c.id}
+              points={pts.map((p) => `${X(p.startedAt) * 1000},${Y(p.tokens)}`).join(' ')}
+              fill="none"
+              stroke={colors[k] ?? OTHER}
+              strokeWidth={1.5}
+              strokeOpacity={0.6}
+              vectorEffect="non-scaling-stroke"
             />
-          );
-        }),
+          ) : null;
+        })}
+      </svg>
+      {lanes.map((c, k) =>
+        c.points!.map((p, i) => (
+          <span
+            key={c.id + i}
+            className={`q-pt ${isNote(p.prompt) ? 'note' : ''} ${tip?.k === k && tip.i === i ? 'on' : ''}`}
+            style={{ left: `${X(p.startedAt) * 100}%`, top: Y(p.tokens), ['--c' as string]: colors[k] ?? OTHER }}
+            onMouseEnter={() => setTip({ k, i })}
+            onClick={() => open(c, p.startedAt)}
+          />
+        )),
+      )}
+      {tc && tp && (
+        <div
+          className="q-tip"
+          style={{
+            top: Y(tp.tokens) > QG_H / 2 ? undefined : Y(tp.tokens) + 12,
+            bottom: Y(tp.tokens) > QG_H / 2 ? QG_H - Y(tp.tokens) + 12 : undefined,
+            ...(X(tp.startedAt) > 0.6 ? { right: `${(1 - X(tp.startedAt)) * 100}%` } : { left: `${X(tp.startedAt) * 100}%` }),
+          }}
+        >
+          <b>{hm(tp.startedAt)}</b> · <span style={{ color: colors[tip!.k] ?? OTHER }}>{tc.title}</span>
+          <div>
+            {isNote(tp.prompt) ? '🔔 ' : ''}
+            {topicTitle(tp.prompt, 90) || (isNote(tp.prompt) ? 'отчёт фоновой задачи' : '(без текста)')}
+          </div>
+          <div className="muted">
+            {fmtTok(tp.tokens)} ток. · ≈${tp.est.toFixed(2)} · {pct(share(tp.est))} лимита
+          </div>
+          <div className="muted small">Нажмите — открыть этот вопрос в чате</div>
+        </div>
       )}
     </div>
   );
