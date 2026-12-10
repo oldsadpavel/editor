@@ -156,8 +156,27 @@ export interface QTask {
   status: QStatus | 'wait';
 }
 
+/** «Передал агенту», «агент работает», «пришлю отчёт» — work handed over, not done. */
+const HANDED_OFF = /(?:пере|от)дал[аи]? (?:задачу )?агент|агент[уы]? (?:работа|переда)|пока ничего|пришлю отч[её]т|когда агент закончит|агент закончит|в работе у агента/i;
+
+/**
+ * Grouped by the #q tags. Claude doesn't always mark its answers (long chats keep their habits), so besides the tag
+ * lines it also counts:
+ * - tags named inside a line (a status table «| #qab12 | … | ✅ … |», a bullet) — that line, with its status mark;
+ * - an unmarked answer — for every tagged question of that turn (⏳ if it only handed the work over);
+ * - an agent's report — for the questions handed to that agent (Agent / SendMessage in their turn).
+ */
 export function computeTasks(turns: Turn[]): QTask[] {
   const byTag = new Map<string, QTask>();
+  /** agent id → tags handed to it and not reported on yet */
+  const agentTags = new Map<string, Set<string>>();
+  const add = (tag: string, e: TaskEvent) => {
+    const t = byTag.get(tag);
+    if (!t) return;
+    t.events.push(e);
+    t.lastAt = Math.max(t.lastAt, e.at);
+    t.status = e.status ?? (e.live ? 'work' : 'done');
+  };
   turns.forEach((turn, i) => {
     const prompts = [{ prompt: turn.prompt, at: turn.startedAt }, ...(turn.more ?? []).map((m) => ({ prompt: m.prompt, at: m.at }))];
     const askedHere: string[] = [];
@@ -173,15 +192,31 @@ export function computeTasks(turns: Turn[]): QTask[] {
       } else byTag.set(tag, { tag, question: text, at: p.at, lastAt: p.at, events: [{ kind: 'ask', turnIndex: i, at: p.at, text }], status: 'wait' });
     }
     const answer = turnText(turn);
-    const segs = tagSegments(answer).filter((s) => byTag.has(s.tag));
     const at = turn.answeredAt ?? turn.startedAt;
-    // Claude didn't mark its answer, but the turn had exactly one tagged question: the whole answer is for it
-    if (!segs.length && askedHere.length === 1 && answer) segs.push({ tag: askedHere[0], status: turn.live ? undefined : undefined, text: answer });
-    for (const s of segs) {
-      const t = byTag.get(s.tag)!;
-      t.events.push({ kind: 'answer', turnIndex: i, at, text: s.text, status: s.status, live: turn.live });
-      t.lastAt = Math.max(t.lastAt, at);
-      t.status = s.status ?? (turn.live ? 'work' : 'done');
+    // agents this turn handed work to, and agents whose report this turn is
+    const handedTo = new Set<string>();
+    for (const it of turn.items) if (it.kind === 'tool') for (const id of [agentIdOf(it), sendTo(it)]) if (id) handedTo.add(id);
+    const reportOf = notes(turn.prompt).map((n) => n.taskId).filter((x): x is string => !!x);
+    const reported = new Set<string>();
+    for (const id of reportOf) for (const tag of agentTags.get(id) ?? []) reported.add(tag);
+    for (const id of reportOf) agentTags.delete(id);
+    const handedOff = handedTo.size > 0 || HANDED_OFF.test(answer);
+    const segs = tagSegments(answer).filter((x) => byTag.has(x.tag));
+    for (const x of segs) add(x.tag, { kind: 'answer', turnIndex: i, at, text: x.text, status: x.status, live: turn.live });
+    if (answer) {
+      const status = turn.live ? 'work' : undefined;
+      // the questions of this turn without a block of their own: the whole answer, done or only handed over
+      for (const tag of askedHere.filter((t) => !segs.some((x) => x.tag === t))) add(tag, { kind: 'answer', turnIndex: i, at, text: answer, status: status ?? (handedOff ? 'work' : 'done'), live: turn.live });
+      // an agent's report: for what was handed to it (still working on something — ⏳)
+      if (!segs.length) for (const tag of reported) if (!askedHere.includes(tag)) add(tag, { kind: 'answer', turnIndex: i, at, text: answer, status: status ?? (HANDED_OFF.test(answer) ? 'work' : 'done'), live: turn.live });
+    }
+    // what this turn handed to agents waits for their reports
+    for (const id of handedTo) {
+      const set = agentTags.get(id) ?? new Set<string>();
+      for (const tag of askedHere) set.add(tag);
+      // still working on a reported question (handed again) — keep waiting for the next report
+      for (const tag of reported) if (byTag.get(tag)?.status === 'work') set.add(tag);
+      if (set.size) agentTags.set(id, set);
     }
   });
   return [...byTag.values()].sort((a, b) => b.lastAt - a.lastAt);

@@ -38,6 +38,16 @@ export function tagSegments(text: string): { tag: string; status?: QStatus; text
     } else cur?.lines.push(line);
   }
   if (cur) out.push({ tag: cur.tag, status: cur.status, text: cur.lines.join('\n').trim() });
+  // a tag named inside a line — a status table «| #qab12 | что | ✅ … |» or a bullet: that line is about it
+  const inBlock = new Set(out.map((o) => o.tag));
+  for (const line of text.split('\n')) {
+    if (/^\s*(?:#{1,6}\s+)?(?:[*_]{1,2})?\s*#q[0-9a-z]{4}\b/.test(line)) continue;
+    const tags = [...line.matchAll(/#q([0-9a-z]{4})\b/g)].map((m) => 'q' + m[1]);
+    if (!tags.length || /^\s*\|?\s*-{3}/.test(line)) continue;
+    const mark = line.match(/✓|✅|⏳|❓|✕|❌/)?.[0];
+    const clean = line.replace(/^\s*\|\s*|\s*\|\s*$/g, '').replace(/\s*\|\s*/g, ' · ').trim();
+    for (const tag of tags) if (!inBlock.has(tag)) out.push({ tag, status: mark ? Q_STATUS_MARK[mark] : undefined, text: clean });
+  }
   return out;
 }
 
