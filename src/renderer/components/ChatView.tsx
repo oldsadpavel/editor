@@ -9,7 +9,8 @@ import { call, fileUrl } from '../api';
 import { isImage, pasteHasFiles, readPastedFiles } from '../clipboard';
 import { isFavorite, openFavorite, removeFavorite, toggleFavorite } from '../favorites';
 import { PlanCard, ShellCard, TasksBar, ThinkingBlock, TodoCard, ToolDetails, openClaudeConfig, rewindTo } from './ChatExtras';
-import { isTurnUnread, markTurnRead, unreadTurns } from '../store';
+import { enqueue, isTurnUnread, limitedUntil, markTurnRead, unreadTurns } from '../store';
+import { QueueBar } from './QueueBar';
 import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
 import { Markdown, basename, formatDuration, formatTime, plural, relPath } from '../util';
 import { DeployCard } from './Panels';
@@ -1404,7 +1405,7 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
   const history = useMemo(() => chat.turns.map((t) => t.prompt).filter((p) => p && !p.startsWith('<')).reverse(), [chat.turns]);
   const histPos = useRef(-1);
 
-  const submit = async () => {
+  const submit = async (toQueue = false) => {
     const t = text.trim();
     if (!t && !attachments.length) return;
     histPos.current = -1;
@@ -1458,6 +1459,15 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
     if (t === '/status' || t === '/context') {
       setText('');
       set({ statusFor: { sessionId: chat.sessionId, section: t === '/context' ? 'context' : undefined } });
+      return;
+    }
+    // out of tokens: the question waits in the queue and goes on its own after the reset
+    if (toQueue || limitedUntil()) {
+      enqueue(chat.sessionId, t, attachments);
+      setText('');
+      setAttachments([]);
+      const until = limitedUntil();
+      toast(until ? `📥 В очереди — уйдёт после сброса лимита (${new Date(until).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}), по одному` : '📥 В очереди — уйдёт, когда чат освободится');
       return;
     }
     const sent = { text, attachments };
@@ -1721,6 +1731,14 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
             </button>
           )
         )}
+        <button
+          className="btn small icon-only queue-btn"
+          disabled={!text.trim() && !attachments.length}
+          onClick={() => void submit(true)}
+          title="В очередь: отдельным вопросом (с картинками), уйдёт сам, когда чат освободится и лимит сброшен"
+        >
+          📥
+        </button>
         <button
           className="btn primary small icon-only send-btn"
           disabled={!text.trim() && !attachments.length}
@@ -2227,6 +2245,7 @@ export function ChatView({ chat }: { chat: ChatSnapshot }) {
         {tab === 'questions' && <QuestionsTab chat={chat} onOpen={() => setTab('chat')} />}
       </div>
       <ThreadsBar chat={chat} />
+      <QueueBar chat={chat} />
       <TasksBar chat={chat} />
       {chat.pending.map((p) => (
         <PermissionCard key={p.id} req={p} />

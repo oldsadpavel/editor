@@ -112,6 +112,8 @@ export interface Store {
   focusTurn?: { sessionId: string; turnId: string; nonce: number };
   /** Bumped when an answer is marked read (unread counts recompute). */
   readsV?: number;
+  /** «📥 Очередь»: questions waiting to be sent one by one (chat id → items). */
+  queues: Record<string, QueuedPrompt[]>;
   help?: string;
   toast?: { text: string; kind: 'info' | 'error'; nonce: number };
   lightbox?: { items: LightboxItem[]; index: number };
@@ -136,6 +138,7 @@ export interface Store {
 }
 
 let state: Store = {
+  queues: loadQueues(),
   agents: [],
   gitFiles: {},
   gitBranches: {},
@@ -629,6 +632,74 @@ export async function closeChat(id: string) {
   });
   void call('chat:close', id);
 }
+
+// --- «📥 Очередь»: separate questions (text + pictures each) sent one at a time -------------------------------
+/**
+ * Out of tokens (the usage limit), Enter puts a question into the chat's queue instead of sending it; «📥» does it
+ * any time. A queued question goes when the chat is free and the limit is over (the «продолжай» of a cut-off answer
+ * goes first), the next one only after its answer — separate questions, separate answers. Kept across restarts.
+ */
+export interface QueuedPrompt {
+  id: string;
+  text: string;
+  attachments: string[];
+  at: number;
+}
+function loadQueues(): Record<string, QueuedPrompt[]> {
+  const out: Record<string, QueuedPrompt[]> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)!;
+      if (!k.startsWith('mpi.queue.')) continue;
+      const list = JSON.parse(localStorage.getItem(k) || '[]');
+      if (Array.isArray(list) && list.length) out[k.slice('mpi.queue.'.length)] = list;
+    }
+  } catch {
+    /* no storage */
+  }
+  return out;
+}
+function saveQueue(id: string, list: QueuedPrompt[]) {
+  if (list.length) localStorage.setItem(`mpi.queue.${id}`, JSON.stringify(list));
+  else localStorage.removeItem(`mpi.queue.${id}`);
+  set((s) => ({ queues: { ...s.queues, [id]: list } }));
+}
+export const queueOf = (id: string, s: Store = state) => s.queues[id] ?? [];
+export function enqueue(id: string, text: string, attachments: string[] = []) {
+  saveQueue(id, [...queueOf(id), { id: Math.random().toString(36).slice(2, 10), text, attachments, at: Date.now() }]);
+}
+export function unqueue(id: string, qid: string) {
+  saveQueue(id, queueOf(id).filter((q) => q.id !== qid));
+}
+export function raiseQueued(id: string, qid: string) {
+  const list = [...queueOf(id)];
+  const i = list.findIndex((q) => q.id === qid);
+  if (i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]];
+  saveQueue(id, list);
+}
+/** Until when the usage limit holds (a chat cut off by it knows the reset time); undefined — not limited. */
+export function limitedUntil(s: Store = state): number | undefined {
+  const at = Math.max(0, ...Object.values(s.chats).map((c) => c?.limitResumeAt ?? 0));
+  return at > Date.now() ? at : undefined;
+}
+const queueSentAt = new Map<string, number>();
+setInterval(() => {
+  if (limitedUntil()) return;
+  for (const [id, list] of Object.entries(state.queues)) {
+    const c = state.chats[id];
+    const next = list[0];
+    if (!c || !next) continue;
+    // free: not answering, not waiting for you, no «продолжай» of a cut-off answer still to go first
+    if (c.status === 'running' || c.status === 'waiting' || c.limitResumeAt || c.compacting) continue;
+    if (Date.now() - (queueSentAt.get(id) ?? 0) < 8000) continue;
+    queueSentAt.set(id, Date.now());
+    unqueue(id, next.id);
+    void sendPrompt(id, next.text, { attachments: next.attachments }).then((ok) => {
+      if (!ok) saveQueue(id, [next, ...queueOf(id)]); // not sent — back to the head of the queue
+      else toast(`📥 Из очереди: «${next.text.replace(/\s+/g, ' ').slice(0, 50)}»`);
+    });
+  }
+}, 3000);
 
 // --- unread answers: an answer counts as read once you scrolled to it ----------------------------------------
 interface ReadMarks {
