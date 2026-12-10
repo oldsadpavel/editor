@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { computeTopics, ownQuestion, splitReply, type Topic } from '../topics';
 import { ContextMenu } from './ContextMenu';
 import { Eye } from './Eye';
+import { splitQTag } from '../../shared/qtag';
 import { ThreadsBar } from './Threads';
 import type { ApprovalEntry, ChatSnapshot, FavoriteAnswer, FileEdit, PermissionRequest, Turn, TurnAttachment, TurnItem, TurnItemTool } from '../../shared/types';
 import { call, fileUrl } from '../api';
@@ -165,7 +166,17 @@ const NOTE_STATUS: Record<string, string> = { completed: '✓ завершена
 
 /** One line for the turn head: what finished, without the XML. */
 
-function promptHeadline(prompt: string): string {
+/** #qab12 of a question: click — its task in «🧵 Задачи». */
+function QTagChip({ tag }: { tag: string }) {
+  return (
+    <span className="qtag" title="Метка вопроса: нажмите — вопрос и все ответы на него" onClick={(e) => (e.stopPropagation(), window.dispatchEvent(new CustomEvent('open-qtag', { detail: tag })))}>
+      #{tag}
+    </span>
+  );
+}
+
+function promptHeadline(raw: string): string {
+  const prompt = splitQTag(raw).text;
   const reply = splitReply(prompt);
   if (reply) return '↩ ' + firstLine(reply.rest || reply.question);
   const notes = taskNotes(prompt);
@@ -174,7 +185,9 @@ function promptHeadline(prompt: string): string {
 }
 
 /** The question part of a turn: a normal prompt, or a card for background-task notifications. */
-function PromptText({ prompt, cwd }: { prompt: string; cwd: string }) {
+function PromptText({ prompt: raw, cwd }: { prompt: string; cwd: string }) {
+  const { text: prompt, tag } = splitQTag(raw);
+  const chip = tag ? <QTagChip tag={tag} /> : null;
   const reply = splitReply(prompt);
   if (reply)
     return (
@@ -183,11 +196,20 @@ function PromptText({ prompt, cwd }: { prompt: string; cwd: string }) {
           ↩ {reply.part ? 'про фрагмент ответа' : 'про ответ'} на «{reply.question}» · {reply.when}
           <div className="q-reply-text">{reply.quote}</div>
         </div>
-        <div className="q-text">{reply.rest}</div>
+        <div className="q-text">
+          {reply.rest}
+          {chip}
+        </div>
       </>
     );
   const notes = taskNotes(prompt);
-  if (!notes) return <div className="q-text">{prompt}</div>;
+  if (!notes)
+    return (
+      <div className="q-text">
+        {prompt}
+        {chip}
+      </div>
+    );
   return (
     <div className="task-notes">
       {notes.map((n, i) => (

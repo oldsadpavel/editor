@@ -275,9 +275,18 @@ function secText(sec: HTMLElement): string {
   return text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/** #qab12 in an answer (outside code) → a chip that opens the question's task. */
+function qtagChips(html: string): string {
+  if (!/#q[0-9a-z]{4}/.test(html)) return html;
+  return html
+    .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]+>)/)
+    .map((part) => (part.startsWith('<') ? part : part.replace(/#(q[0-9a-z]{4})\b/g, '<span class="qtag" data-qtag="$1" title="Метка вопроса: нажмите — вопрос и все ответы на него">#$1</span>')))
+    .join('');
+}
+
 export function Markdown({ text, cwd }: { text: string; cwd: string }) {
   const turnCtx = useContext(TurnContext);
-  const html = useMemo(() => markSections(marked.parse(text, { async: false }) as string), [text]);
+  const html = useMemo(() => qtagChips(markSections(marked.parse(text, { async: false }) as string)), [text]);
   const box = useRef<HTMLDivElement>(null);
   const scope = turnCtx ? `${turnCtx.sessionId}:${turnCtx.turn.startedAt}` : 'md';
   useLayoutEffect(() => {
@@ -296,6 +305,8 @@ export function Markdown({ text, cwd }: { text: string; cwd: string }) {
           const sec = remind.closest('.md-sec') as HTMLElement;
           return remindFrom(turnCtx, secText(sec), sec);
         }
+        const qtag = (e.target as HTMLElement).closest('[data-qtag]') as HTMLElement | null;
+        if (qtag) return void window.dispatchEvent(new CustomEvent('open-qtag', { detail: qtag.dataset.qtag }));
         const secCopy = (e.target as HTMLElement).closest('[data-sec-copy]') as HTMLElement | null;
         if (secCopy)
           return void navigator.clipboard.writeText(secText(secCopy.closest('.md-sec') as HTMLElement)).then(() => {

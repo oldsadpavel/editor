@@ -1,4 +1,5 @@
 import { shell } from 'electron';
+import { QTAG_INSTRUCTIONS } from '../shared/qtag';
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -600,7 +601,7 @@ function start(s: ChatSession) {
       // the next question Claude Code predicts; the composer offers it on Tab
       promptSuggestions: true,
       agentProgressSummaries: true,
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: EDITOR_INSTRUCTIONS },
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: EDITOR_INSTRUCTIONS + QTAG_INSTRUCTIONS },
       mcpServers: { editor: editorMcp(s.id, s.cwd) },
       allowedTools: ['mcp__editor'],
       ...(s.permissionMode ? { permissionMode: s.permissionMode as any } : {}),

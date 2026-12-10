@@ -1212,3 +1212,14 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .th-a { margin-top: 4px; }
 .th-compose { display: flex; gap: 8px; align-items: flex-end; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; }
 .th-compose textarea { flex: 1; resize: vertical; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+
+/* #q… tags of questions and of Claude's answer blocks (🧵 Задачи) */
+.qtag { display: inline-block; font-family: var(--mono); font-size: 10.5px; padding: 0 6px; border-radius: 8px; background: rgba(111, 155, 255, 0.16); color: #9dbbff; cursor: pointer; vertical-align: 1px; font-weight: 400; }
+.qtag:hover { background: rgba(111, 155, 255, 0.3); }
+.q-text .qtag { margin-left: 6px; }
+.th-ask { color: #e0b341; font-weight: 600; }
+.th-row.q-done .th-state, .th-pill.q-done { color: #8fe0a8; }
+.th-row.q-work .th-state, .th-pill.q-work, .th-row.q-ask .th-state, .th-pill.q-ask { color: #e0b341; }
+.th-row.q-fail .th-state, .th-pill.q-fail { color: #ff8a8a; }
+.th-row.q-wait .th-state { color: var(--fg2); }
+.th-row[class*='q-'] .th-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; font-weight: 500; }

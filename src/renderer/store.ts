@@ -1,4 +1,5 @@
 import { useRef, useSyncExternalStore } from 'react';
+import { tagQuestion } from '../shared/qtag';
 import type { AgentId, AgentInfo, Task } from '../shared/types';
 import type {
   CloudStatus,
@@ -649,6 +650,8 @@ export async function sendPrompt(id: string, text: string, opts: SendOptions) {
   const model = await economyCheck(opts.model ?? state.chats[id]?.model);
   if (model === null) return false;
   if (model !== (opts.model ?? state.chats[id]?.model)) opts = { ...opts, model };
+  // «🧵 Задачи»: the question gets its tag, Claude marks its answers with it (Claude Code chats)
+  if (!state.chats[id]?.agent || state.chats[id]?.agent === 'claude') text = tagQuestion(text);
   try {
     await call('chat:send', id, text, opts);
     return true;

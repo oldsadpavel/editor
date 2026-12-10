@@ -1,3 +1,4 @@
+import { type QStatus, splitQTag, tagSegments } from '../shared/qtag';
 import type { BgTask, Turn, TurnItemTool } from '../shared/types';
 
 /**
@@ -115,11 +116,11 @@ export function computeThreads(turns: Turn[], tasks: BgTask[] = []): AgentThread
 
 /** When the user last opened each assignment of a chat: a report after that is «new». */
 const seenKey = (sessionId: string) => `mpi.threadSeen.${sessionId}`;
-export function threadSeen(sessionId: string, threads: AgentThread[] = []): Record<string, number> {
+export function threadSeen(sessionId: string, threads: { id?: string; tag?: string }[] = []): Record<string, number> {
   const raw = localStorage.getItem(seenKey(sessionId));
   // the first look at a chat: what's there already counts as seen — «new» is what comes after
   if (raw === null && threads.length) {
-    const all = Object.fromEntries(threads.map((t) => [t.id, Date.now()]));
+    const all = Object.fromEntries(threads.map((t) => [t.id ?? t.tag, Date.now()]));
     localStorage.setItem(seenKey(sessionId), JSON.stringify(all));
     return all;
   }
@@ -133,3 +134,57 @@ export function markThreadSeen(sessionId: string, id: string) {
   localStorage.setItem(seenKey(sessionId), JSON.stringify({ ...threadSeen(sessionId), [id]: Date.now() }));
 }
 export const isNewReport = (th: AgentThread, seen: Record<string, number>) => th.events.some((e) => e.kind === 'report' && e.at > (seen[th.id] ?? 0));
+
+// --- «🧵 Задачи»: questions grouped with their answers by the #q… tag -----------------------------------------
+
+export interface TaskEvent {
+  kind: 'ask' | 'followup' | 'answer';
+  turnIndex: number;
+  at: number;
+  text: string;
+  status?: QStatus;
+  live?: boolean;
+}
+
+export interface QTask {
+  tag: string;
+  question: string;
+  at: number;
+  lastAt: number;
+  events: TaskEvent[];
+  /** The latest status Claude gave; none yet — waiting for the first answer. */
+  status: QStatus | 'wait';
+}
+
+export function computeTasks(turns: Turn[]): QTask[] {
+  const byTag = new Map<string, QTask>();
+  turns.forEach((turn, i) => {
+    const prompts = [{ prompt: turn.prompt, at: turn.startedAt }, ...(turn.more ?? []).map((m) => ({ prompt: m.prompt, at: m.at }))];
+    const askedHere: string[] = [];
+    for (const p of prompts) {
+      const { text, tag } = splitQTag(p.prompt);
+      if (!tag) continue;
+      askedHere.push(tag);
+      const t = byTag.get(tag);
+      if (t) {
+        t.events.push({ kind: 'followup', turnIndex: i, at: p.at, text: text.replace(/^↳\s*#q[0-9a-z]{4}:?\s*/, '') });
+        t.lastAt = p.at;
+        if (t.status === 'done') t.status = 'wait';
+      } else byTag.set(tag, { tag, question: text, at: p.at, lastAt: p.at, events: [{ kind: 'ask', turnIndex: i, at: p.at, text }], status: 'wait' });
+    }
+    const answer = turnText(turn);
+    const segs = tagSegments(answer).filter((s) => byTag.has(s.tag));
+    const at = turn.answeredAt ?? turn.startedAt;
+    // Claude didn't mark its answer, but the turn had exactly one tagged question: the whole answer is for it
+    if (!segs.length && askedHere.length === 1 && answer) segs.push({ tag: askedHere[0], status: turn.live ? undefined : undefined, text: answer });
+    for (const s of segs) {
+      const t = byTag.get(s.tag)!;
+      t.events.push({ kind: 'answer', turnIndex: i, at, text: s.text, status: s.status, live: turn.live });
+      t.lastAt = Math.max(t.lastAt, at);
+      t.status = s.status ?? (turn.live ? 'work' : 'done');
+    }
+  });
+  return [...byTag.values()].sort((a, b) => b.lastAt - a.lastAt);
+}
+
+export const isNewAnswer = (t: QTask, seen: Record<string, number>) => t.events.some((e) => e.kind === 'answer' && e.at > (seen[t.tag] ?? 0));

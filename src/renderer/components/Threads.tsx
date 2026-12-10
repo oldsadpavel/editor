@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatSnapshot } from '../../shared/types';
 import { focusChatTurn, openFile, sendPrompt, toast } from '../store';
-import { type AgentThread, type ThreadEvent, computeThreads, isNewReport, markThreadSeen, threadSeen } from '../threads';
+import { type AgentThread, type ThreadEvent, computeTasks, computeThreads, isNewReport, markThreadSeen, threadSeen } from '../threads';
+import { QTasksBar } from './QTasks';
 import { Markdown, formatTime } from '../util';
 
 const STATE: Record<AgentThread['state'], { icon: string; label: string }> = {
@@ -23,6 +24,12 @@ const short = (s: string, n = 90) => {
  * have a report you haven't opened. A row opens the assignment as a mini-dialog.
  */
 export function ThreadsBar({ chat }: { chat: ChatSnapshot }) {
+  // questions tagged #q… (new chats): grouped question → answers; older chats: the work handed to agents
+  const tasks = useMemo(() => computeTasks(chat.turns), [chat.turns]);
+  return tasks.length ? <QTasksBar chat={chat} tasks={tasks} /> : <AgentThreadsBar chat={chat} />;
+}
+
+function AgentThreadsBar({ chat }: { chat: ChatSnapshot }) {
   const threads = useMemo(() => computeThreads(chat.turns, chat.tasks), [chat.turns, chat.tasks]);
   const [open, setOpen] = useState(() => localStorage.getItem('mpi.threadsOpen') === '1');
   const [shown, setShown] = useState<string | null>(null);
