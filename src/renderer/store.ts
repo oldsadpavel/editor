@@ -633,7 +633,10 @@ export async function closeChat(id: string) {
 interface ReadMarks {
   /** Answers before this moment count as read (the first look at a chat doesn't light up its whole history). */
   base: number;
+  /** Answers read before read times were kept (counted as read for good). */
   ids: string[];
+  /** turn id → how far it was read (its answeredAt then): more written into it later makes it unread again. */
+  at?: Record<string, number>;
 }
 const reads = new Map<string, ReadMarks>();
 function readMarks(id: string): ReadMarks {
@@ -655,15 +658,21 @@ function readMarks(id: string): ReadMarks {
 export function isTurnUnread(id: string, turn: Turn) {
   if (turn.live || !turn.answeredAt || !turn.items.some((i) => i.kind === 'text')) return false;
   const r = readMarks(id);
-  return turn.answeredAt > r.base && !r.ids.includes(turn.id);
+  if (turn.answeredAt <= r.base) return false;
+  const readTo = r.at?.[turn.id];
+  if (readTo !== undefined) return turn.answeredAt > readTo + 1000;
+  return !r.ids.includes(turn.id);
 }
 export function unreadTurns(id: string, s: Store = state): Turn[] {
   return (s.chats[id]?.turns ?? []).filter((t) => isTurnUnread(id, t));
 }
 export function markTurnRead(id: string, turnId: string) {
   const r = readMarks(id);
-  if (r.ids.includes(turnId)) return;
-  r.ids = [...r.ids, turnId].slice(-400);
+  const turn = state.chats[id]?.turns.find((t) => t.id === turnId);
+  const to = turn?.answeredAt ?? Date.now();
+  if ((r.at?.[turnId] ?? -1) >= to) return;
+  // the latest 400 turns are remembered
+  r.at = Object.fromEntries([...Object.entries(r.at ?? {}).filter(([k]) => k !== turnId), [turnId, to]].slice(-400));
   localStorage.setItem(`mpi.read.${id}`, JSON.stringify(r));
   set((s) => ({ readsV: (s.readsV ?? 0) + 1 }));
 }

@@ -967,7 +967,9 @@ function TurnRow({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [bodyTab, setBodyTab] = useState<BodyTab>('answer');
-  const unread = useStore((s) => (s.readsV, isTurnUnread(sessionId, turn)));
+  useStore((s) => s.readsV); // re-render when something is marked read
+  // computed here, not in the selector: the selector's cache is per store state and would keep an older `turn`
+  const unread = isTurnUnread(sessionId, turn);
   useEffect(() => {
     const el = ref.current;
     // a folded answer isn't read yet: only an open one, scrolled to
