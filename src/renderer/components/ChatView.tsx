@@ -4,6 +4,8 @@ import { ContextMenu } from './ContextMenu';
 import { Eye } from './Eye';
 import { splitQTag } from '../../shared/qtag';
 import { ThreadsBar } from './Threads';
+import { isWarmPing } from '../../shared/types';
+import { CACHE_TTL_MS, fmtUsd, historyCost } from '../../shared/pricing';
 import type { ApprovalEntry, ChatSnapshot, FavoriteAnswer, FileEdit, PermissionRequest, Turn, TurnAttachment, TurnItem, TurnItemTool } from '../../shared/types';
 import { call, fileUrl } from '../api';
 import { isImage, pasteHasFiles, readPastedFiles } from '../clipboard';
@@ -11,7 +13,7 @@ import { isFavorite, openFavorite, removeFavorite, toggleFavorite } from '../fav
 import { PlanCard, ShellCard, TasksBar, ThinkingBlock, TodoCard, ToolDetails, openClaudeConfig, rewindTo } from './ChatExtras';
 import { enqueue, isTurnUnread, limitedUntil, markTurnRead, unreadTurns } from '../store';
 import { QueueBar } from './QueueBar';
-import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
+import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setKeepWarm, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
 import { Markdown, basename, formatDuration, formatTime, plural, relPath } from '../util';
 import { DeployCard } from './Panels';
 import { SoundButton } from './SoundButton';
@@ -1443,7 +1445,8 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
     ref.current?.focus();
   };
   // ↑ / ↓ in an empty field: my earlier questions of this chat (to fix and resend)
-  const history = useMemo(() => chat.turns.map((t) => t.prompt).filter((p) => p && !p.startsWith('<')).reverse(), [chat.turns]);
+  const cold = useColdCache(chat);
+  const history = useMemo(() => chat.turns.filter((t) => !isWarmPing(t)).map((t) => t.prompt).filter((p) => p && !p.startsWith('<')).reverse(), [chat.turns]);
   const histPos = useRef(-1);
 
   const submit = async (toQueue = false) => {
@@ -1570,6 +1573,7 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
             контекст {Math.round(chat.contextTokens / 1000)}k{chat.contextTokens > 150_000 ? ' — дорого, /compact' : ''}
           </span>
         ) : null}
+        {!chat.agent || chat.agent === 'claude' ? <KeepWarm chat={chat} /> : null}
       </div>
       {mention && (
         <div className="slash-menu mention-menu">
@@ -1781,12 +1785,12 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
           📥
         </button>
         <button
-          className="btn primary small icon-only send-btn"
+          className={`btn primary small icon-only send-btn ${cold ? 'cold' : ''}`}
           disabled={!text.trim() && !attachments.length}
           onClick={() => void submit()}
-          title={busy ? 'Отправить (Enter): вопрос встанет в очередь за текущим ответом' : 'Отправить (Enter)'}
+          title={(busy ? 'Отправить (Enter): вопрос встанет в очередь за текущим ответом' : 'Отправить (Enter)') + (cold ? '\n\n' + cold : '')}
         >
-          ➤
+          ➤{cold ? <span className="cold-mark">$</span> : null}
         </button>
       </div>
     </div>
@@ -2115,7 +2119,8 @@ export function ChatView({ chat }: { chat: ChatSnapshot }) {
   focusRef.current = focus;
 
   const needle = q.toLowerCase();
-  const byTopic = topicFilter ? chat.turns.filter((t) => topicOf.get(t.id)?.key === topicFilter) : chat.turns;
+  const shown = useMemo(() => chat.turns.filter((t) => !isWarmPing(t)), [chat.turns]);
+  const byTopic = topicFilter ? shown.filter((t) => topicOf.get(t.id)?.key === topicFilter) : shown;
   const found = needle
     ? byTopic.filter(
         (t) =>
@@ -2532,5 +2537,55 @@ function McpAuthCard({ chat }: { chat: ChatSnapshot }) {
         </>
       )}
     </div>
+  );
+}
+
+const hhmm = (t: number) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+/** Re-renders every 30 s: the cache going cold is a matter of time, not of a new snapshot. */
+function useMinuteTick() {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setN((n) => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, []);
+}
+
+/** The cache expired: the next question writes the whole history again. A text for the send button, or null. */
+function useColdCache(chat: ChatSnapshot): string | null {
+  useMinuteTick();
+  if (chat.agent && chat.agent !== 'claude') return null;
+  const ctx = chat.contextTokens;
+  const at = chat.cacheAt;
+  if (!ctx || ctx < 20_000 || !at || Date.now() - at < CACHE_TTL_MS || chat.status === 'running') return null;
+  const c = historyCost(ctx, chat.model);
+  return [
+    `💸 Кэш остыл: последний запрос к модели был в ${hhmm(at)}, кэш живёт 1 час.`,
+    `Этот вопрос заново запишет в кэш всю историю (~${Math.round(ctx / 1000)}k токенов): ≈ ${fmtUsd(c.cold)} только на это, плюс сам ответ.`,
+    `С тёплым кэшем было бы ≈ ${fmtUsd(c.warm)}.`,
+    'Дешевле: /compact перед вопросом или новый чат. Чтобы кэш не остывал — галочка «🔥 держать кэш».',
+  ].join('\n');
+}
+
+/** «🔥 держать кэш»: the main process pings the chat after 58 min of quiet while the 1-hour cache is still alive. */
+function KeepWarm({ chat }: { chat: ChatSnapshot }) {
+  useMinuteTick();
+  const on = !!chat.keepWarm;
+  const at = chat.cacheAt;
+  const alive = at !== undefined && Date.now() - at < CACHE_TTL_MS;
+  const tip = [
+    'Кэш истории живёт 1 час с последнего запроса к модели. Остыл — следующий вопрос заново пишет в кэш всю историю (при 245k это ≈ $2 и заметная доля 5-часового лимита).',
+    'С галочкой: после 58 минут тишины редактор сам шлёт короткий служебный запрос, и кэш живёт ещё час (в 20–40 раз дешевле новой записи). В ленте его не видно, звука и отметки «новый ответ» нет.',
+    'Только пока час не прошёл: остывший кэш не подогревается. Процесс Claude этого чата не выгружается из памяти, пока кэш держится.',
+    on && at ? (alive ? `Кэш тёплый с ${hhmm(at)}, следующий подогрев около ${hhmm(at + 58 * 60_000)}.` : `Кэш остыл (последний запрос в ${hhmm(at)}) — подогрев начнётся после следующего вопроса.`) : '',
+    on && chat.warmedAt ? `Последний подогрев: ${hhmm(chat.warmedAt)}.` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return (
+    <label className={`keep-warm ${on ? 'on' : ''}`} title={tip}>
+      <input type="checkbox" checked={on} onChange={(e) => setKeepWarm(chat.sessionId, e.target.checked)} />
+      🔥 держать кэш{on && at ? (alive ? ` · до ${hhmm(at + CACHE_TTL_MS)}` : ' · остыл') : ''}
+    </label>
   );
 }

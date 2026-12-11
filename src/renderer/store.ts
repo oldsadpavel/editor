@@ -1,6 +1,7 @@
 import { useRef, useSyncExternalStore } from 'react';
 import { isHandoffOnly } from './threads';
 import { tagQuestion } from '../shared/qtag';
+import { isWarmPing } from '../shared/types';
 import type { AgentId, AgentInfo, Task } from '../shared/types';
 import type {
   CloudStatus,
@@ -752,7 +753,7 @@ function readMarks(id: string): ReadMarks {
 export function isTurnUnread(id: string, turn: Turn) {
   if (turn.live || !turn.answeredAt || !turn.items.some((i) => i.kind === 'text')) return false;
   // «передал агенту, пришлю отчёт» isn't an answer to read — the agent's report will be
-  if (isHandoffOnly(turn)) return false;
+  if (isHandoffOnly(turn) || isWarmPing(turn)) return false;
   const r = readMarks(id);
   if (turn.answeredAt <= r.base) return false;
   const readTo = r.at?.[turn.id];
@@ -811,6 +812,11 @@ export async function sendPrompt(id: string, text: string, opts: SendOptions) {
 export function setAutoApprove(id: string, on: boolean) {
   set((s) => (s.chats[id] ? { chats: { ...s.chats, [id]: { ...s.chats[id], autoApprove: on } } } : {}));
   void guard(call('chat:autoApprove', id, on));
+}
+
+export function setKeepWarm(id: string, on: boolean) {
+  set((s) => (s.chats[id] ? { chats: { ...s.chats, [id]: { ...s.chats[id], keepWarm: on } } } : {}));
+  void guard(call('chat:keepWarm', id, on));
 }
 
 export async function setRemote(id: string, on: boolean) {

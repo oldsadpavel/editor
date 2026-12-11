@@ -40,6 +40,7 @@ const ALLOWED = new Set([
   'chat:interrupt',
   'chat:restart',
   'chat:autoApprove',
+  'chat:keepWarm',
   'chat:remote',
   'chat:rewindPreview',
   'chat:rewind',

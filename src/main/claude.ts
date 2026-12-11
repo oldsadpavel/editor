@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { forkSession, query, listSessions, renameSession, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentId, BgTask, CompactState, ShellRun, ChatSpend, CronJob } from '../shared/types';
+import { WARM_PROMPT, isWarmPing } from '../shared/types';
+import { CACHE_TTL_MS, priceOf } from '../shared/pricing';
 import type { ChildProcess } from 'node:child_process';
 import { AGENT_NAMES } from './agents';
 import { listAgentChats, loadAgentChat, renameAgentChat, runAgentTurn, saveAgentChat, stopAgent } from './agent-run';
@@ -218,6 +220,9 @@ class ChatSession {
   /** History compaction in progress, and the context size of the last request (for the time estimate). */
   compacting: CompactState | undefined;
   contextTokens: number | undefined;
+  /** «🔥 держать кэш» and the last warming ping. */
+  keepWarm = false;
+  warmedAt: number | undefined;
   private emitTimer: NodeJS.Timeout | null = null;
 
   constructor(public id: string, public cwd: string) {}
@@ -248,6 +253,9 @@ class ChatSession {
       tasks: this.tasks.length ? this.tasks : undefined,
       suggestion: this.suggestion,
       contextTokens: this.contextTokens,
+      keepWarm: this.keepWarm || undefined,
+      cacheAt: cacheTouchedAt(this),
+      warmedAt: this.warmedAt,
       shellPending: this.shellContext.length || undefined,
       approvals: this.approvals,
       pending: [...this.pending.values()].map((p) => p.req),
@@ -274,7 +282,7 @@ class ChatSession {
     this.lastActivity = Date.now();
     this.publish(true);
     // taskbar: progress while any chat works; a check when an answer ends (or needs you) while the window is away
-    const finished = was === 'running' && s !== 'running';
+    const finished = was === 'running' && s !== 'running' && !isWarmPing(this.builder.turns[this.builder.turns.length - 1] ?? {});
     taskbar.chatsChanged(anyBusy(), finished);
   }
 }
@@ -366,6 +374,7 @@ export async function openChat(sessionId: string, cwdHint?: string): Promise<Cha
   s.model = saved?.model;
   s.effort = saved?.effort;
   s.autoApprove = !!saved?.autoApprove;
+  s.keepWarm = !!saved?.keepWarm;
   s.chrome = saved?.chrome ?? stateFile.data.defaultChrome ?? true;
   s.remote = false;
   s.approvals = approvals.forChat(sessionId);
@@ -427,6 +436,8 @@ export async function rename(sessionId: string, title: string) {
 }
 
 function markCompleted(s: ChatSession, error?: string) {
+  // a cache-warming ping is not an answer: no sound, no «new answer» mark
+  if (!error && isWarmPing(s.builder.turns[s.builder.turns.length - 1] ?? {})) return;
   const meta = (stateFile.data.chatMeta[s.id] ??= {});
   meta.completedAt = Date.now();
   meta.lastError = error;
@@ -461,7 +472,7 @@ function buildContent(text: string, attachments: string[], noImages = false) {
 }
 
 function rememberChatModel(s: ChatSession) {
-  stateFile.data.chatModels = { ...stateFile.data.chatModels, [s.id]: { model: s.model, effort: s.effort, autoApprove: s.autoApprove, remote: s.remote, chrome: s.chrome } };
+  stateFile.data.chatModels = { ...stateFile.data.chatModels, [s.id]: { model: s.model, effort: s.effort, autoApprove: s.autoApprove, remote: s.remote, chrome: s.chrome, keepWarm: s.keepWarm || undefined } };
   stateFile.save();
 }
 
@@ -1553,12 +1564,53 @@ setInterval(() => {
     if (closeWhenDone.has(s.id)) {
       closeWhenDone.delete(s.id);
       closeChat(s.id);
-    } else if (s.agent === 'claude' && !s.remote && s.q && now - s.lastActivity > IDLE_PROCESS_MS) {
+    } else if (s.agent === 'claude' && !s.remote && s.q && now - s.lastActivity > IDLE_PROCESS_MS && !(s.keepWarm && now - (cacheTouchedAt(s) ?? 0) < CACHE_TTL_MS)) {
       console.log(`[memory] «${s.title}»: ${Math.round((now - s.lastActivity) / 60_000)} мин без дела — процесс Claude остановлен, следующий вопрос запустит его снова`);
       stopProcess(s);
     }
   }
 }, Math.min(60_000, IDLE_PROCESS_MS / 2)).unref();
+
+/**
+ * «🔥 держать кэш»: Claude Code keeps the prompt cache for 1 hour from the last request that read it; after that the
+ * whole history is written again (a 245k chat: ≈$2 and a visible share of the 5-hour limit). A chat with the box on
+ * gets a tiny ping after 58 minutes of quiet — only while the hour hasn't passed (a cold cache is not worth a ping).
+ * The process is kept for such a chat: a new one starts with a different system prompt (date, git status) and
+ * misses the cache anyway.
+ */
+const WARM_AFTER_MS = Number(process.env.MPI_WARM_AFTER_MS) || 58 * 60_000; // env: tests
+function cacheTouchedAt(s: ChatSession): number | undefined {
+  for (let i = s.builder.turns.length - 1; i >= 0; i--) {
+    const log = s.builder.turns[i].tokenLog;
+    if (log?.length) return log[log.length - 1].at;
+  }
+  return undefined;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const s of sessions.values()) {
+    if (!s.keepWarm || s.agent !== 'claude' || s.remote || busy(s) || s.status !== 'idle') continue;
+    const at = cacheTouchedAt(s);
+    if (!at) continue;
+    const age = now - at;
+    if (age < WARM_AFTER_MS || age >= CACHE_TTL_MS) continue;
+    if (s.warmedAt && now - s.warmedAt < 5 * 60_000) continue; // one try, not every tick
+    s.warmedAt = now;
+    console.log(`[warm] «${s.title}»: ${Math.round(age / 60_000)} мин без запросов — подогреваю кэш`);
+    // same model and effort: either one changing would miss the cache
+    void send(s.id, WARM_PROMPT, { model: s.model, effort: s.effort, permissionMode: s.permissionMode }).catch((e) =>
+      emit({ type: 'toast', text: `«${s.title}»: подогрев кэша не удался — ${e?.message ?? e}`, kind: 'error' }),
+    );
+  }
+}, 20_000).unref();
+
+export function setKeepWarm(sessionId: string, on: boolean) {
+  const s = sessions.get(sessionId);
+  if (!s) return;
+  s.keepWarm = on;
+  rememberChatModel(s);
+  s.publish(true);
+}
 
 /** Ends the background Claude process of a chat that was closed in the UI (history stays on disk). */
 export function closeChat(sessionId: string) {
@@ -1966,20 +2018,7 @@ chatAccess.needsLogin = (sessionId: string, name: string) => {
 /** Opus / Fable (and the unnamed default, which is Opus on Max plans). */
 export const isExpensive = (model?: string) => !openrouter.isOr(model) && (!model || /opus|fable/i.test(model));
 
-/** $ per million tokens: input, output, cache read (API list prices; cache write is 1.25× input for 5 min, 2× for 1 h). */
-function price(model?: string): [number, number, number] {
-  const m = (model ?? '').toLowerCase();
-  if (!m || /opus-5-5/.test(m)) return [4, 20, 0.2];
-  if (/fable-5-2|mythos-5-2/.test(m)) return [8, 40, 0.2];
-  if (/fable|mythos/.test(m)) return [10, 50, 1];
-  if (/opus-(5|4-[5-9])/.test(m)) return [5, 25, 0.5];
-  if (/opus/.test(m)) return [15, 75, 1.5];
-  if (/sonnet-5-5/.test(m)) return [2, 10, 0.1];
-  if (/sonnet-5/.test(m)) return [2, 10, 0.2];
-  if (/haiku-5-5/.test(m)) return [0.1, 0.5, 0.01];
-  if (/haiku/.test(m)) return [1, 5, 0.1];
-  return [3, 15, 0.3];
-}
+const price = priceOf;
 const estOf = (e: { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h?: number }, model?: string) => {
   const [i, o, r] = price(model);
   // older log entries do not say which TTL: Claude Code writes the cache for 1 hour

@@ -916,7 +916,12 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 
 /* icon-only buttons in the question box bar (the tooltip says what they do) */
 .btn.icon-only { min-width: 30px; padding-left: 8px; padding-right: 8px; font-size: 14px; line-height: 1; justify-content: center; }
-.btn.send-btn { min-width: 40px; font-size: 15px; }
+.btn.send-btn { min-width: 40px; font-size: 15px; position: relative; }
+.btn.send-btn.cold { background: #b8742a; border-color: #d08a3a; }
+.btn.send-btn .cold-mark { position: absolute; top: -6px; right: -6px; min-width: 15px; height: 15px; border-radius: 8px; background: var(--warn, #e0a040); color: #1a1a1a; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; }
+.composer-target .keep-warm { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; color: var(--muted); cursor: pointer; margin-left: 6px; }
+.composer-target .keep-warm input { margin: 0; width: 11px; height: 11px; }
+.composer-target .keep-warm.on { color: #e0904a; }
 
 /* «вывод команды уйдёт Claude через N с» above the question box */
 .shell-autosend { display: flex; align-items: center; gap: 8px; padding: 5px 8px; margin-bottom: 6px; border: 1px solid rgba(74, 158, 255, 0.5); background: rgba(74, 158, 255, 0.1); border-radius: 6px; font-size: 12px; }
