@@ -861,6 +861,9 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .md .sec-warn > :first-child { color: #ffcf8a; }
 .md .sec-done { border-color: #3fa36b; background: rgba(63, 163, 107, 0.08); }
 .md .sec-done > :first-child { color: #7fd3a0; }
+.md .sec-msg { border-color: #4a9eff; background: rgba(74, 158, 255, 0.08); }
+.md .sec-msg > :first-child { color: #8cc4ff; }
+.md .sec-msg blockquote { color: var(--fg); }
 /* when an answer has a «what you need to do» block, the rest of its text is dimmed a little */
 .turn-body:has(.sec-action) .md > :not(.md-sec) { color: var(--fg2); }
 

@@ -186,6 +186,9 @@ const SECTION_KINDS: [string, RegExp][] = [
   ['warn', /не сделано|не проверено|не провер|осталось|риски|внимание|ограничени|не работает|не удалось|известные проблемы/],
   ['action', /тебе|вам |вам$|от вас|от тебя|что делать|что сделать|нужно сделать|сделать вручную|ваши действия|твои действия|ваш ход|твой ход|запусти|выполни|проверь(те)? сам|на вашей стороне|ручн/],
   ['done', /что сделано|^сделано|итог|готово|что изменено|изменения/],
+  // a text to pass on to someone («Ответ Ирине:», «Текст для бухгалтера:», «Можно написать так:») — its own block, not
+  // a sub-title of the block above it
+  ['msg', /^(ответ|сообщени|текст|письм|черновик|комментари|пост)\S*(\s|$)|можно (сказать|написать|ответить)|переслать|отправить так/],
 ];
 const sectionKind = (title: string) => {
   const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} /]+/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -284,9 +287,28 @@ function qtagChips(html: string): string {
     .join('');
 }
 
+/**
+ * Lines of a quote stay lines: a quoted message to forward («> …», «> • Банк: …», «> • …» line by line) would
+ * otherwise be glued into one paragraph (markdown joins lines). Outside code fences; a quoted list / heading is left
+ * to markdown.
+ */
+function quoteBreaks(text: string): string {
+  if (!text.includes('>')) return text;
+  const lines = text.split('\n');
+  let fence = false;
+  const quoted = (l: string | undefined) => l !== undefined && /^\s*>\s*\S/.test(l);
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (/^\s*(```|~~~)/.test(lines[i])) fence = !fence;
+    if (fence || !quoted(lines[i]) || !quoted(lines[i + 1])) continue;
+    if (/^\s*>\s*([-*+]\s|\d+[.)]\s|#)/.test(lines[i + 1])) continue;
+    if (!/ {2}$|\\$/.test(lines[i])) lines[i] += '  ';
+  }
+  return lines.join('\n');
+}
+
 export function Markdown({ text, cwd }: { text: string; cwd: string }) {
   const turnCtx = useContext(TurnContext);
-  const html = useMemo(() => qtagChips(markSections(marked.parse(text, { async: false }) as string)), [text]);
+  const html = useMemo(() => qtagChips(markSections(marked.parse(quoteBreaks(text), { async: false }) as string)), [text]);
   const box = useRef<HTMLDivElement>(null);
   const scope = turnCtx ? `${turnCtx.sessionId}:${turnCtx.turn.startedAt}` : 'md';
   useLayoutEffect(() => {
