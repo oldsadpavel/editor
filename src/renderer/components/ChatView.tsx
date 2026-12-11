@@ -1266,6 +1266,10 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
   const setAttachments = (v: string[] | ((prev: string[]) => string[])) =>
     updateDraft(chat.sessionId, (d) => ({ ...d, attachments: typeof v === 'function' ? v(d.attachments) : v }));
   const [dragOver, setDragOver] = useState(false);
+  // a quiet composer is one thin line: «Пишете в», the options and the buttons show on focus, typing or hover
+  const [focusIn, setFocusIn] = useState(false);
+  const [hover, setHover] = useState(false);
+  const leaveTimer = useRef<number | undefined>(undefined);
   const defaultMode = useStore((s) => s.app!.defaultPermissionMode ?? '');
   const [mode, setMode] = useState(chat.permissionMode ?? defaultMode);
   /** Phone: model / quality / mode / switches are folded under ⚙. */
@@ -1543,9 +1547,23 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
     }
   };
 
+  const collapsed = !focusIn && !hover && !dragOver && !text.trim() && !attachments.length && !rulesOpen && !menu.length && !mention;
   return (
     <div
-      className={`composer ${dragOver ? 'drag-over' : ''}`}
+      className={`composer ${dragOver ? 'drag-over' : ''} ${collapsed ? 'collapsed' : ''} ${collapsed && cold ? 'cold' : ''}`}
+      onFocusCapture={() => setFocusIn(true)}
+      onBlurCapture={(e) => {
+        // focus moved to another control of the composer (a select, a button): still open
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusIn(false);
+      }}
+      onMouseEnter={() => {
+        window.clearTimeout(leaveTimer.current);
+        setHover(true);
+      }}
+      onMouseLeave={() => {
+        window.clearTimeout(leaveTimer.current);
+        leaveTimer.current = window.setTimeout(() => setHover(false), 350);
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setDragOver(true);

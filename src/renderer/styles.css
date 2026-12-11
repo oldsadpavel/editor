@@ -1280,3 +1280,10 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .th-bg-body { margin: 4px 0 8px 18px; padding: 4px 8px; border-left: 2px solid rgba(255, 255, 255, 0.1); max-height: 420px; overflow: auto; }
 .th-bg-out pre { max-height: 300px; overflow: auto; }
 .tk-tag { cursor: pointer; flex: none; }
+
+/* a quiet composer: only a thin input; the rest shows on focus, typing or hover */
+.composer.collapsed { padding-top: 5px; padding-bottom: 5px; }
+.composer.collapsed .composer-target,
+.composer.collapsed .composer-bar { display: none; }
+.composer.collapsed textarea { min-height: 30px; height: 30px !important; overflow: hidden; padding-top: 5px; padding-bottom: 5px; cursor: text; }
+.composer.collapsed.cold textarea { border-color: #d08a3a; }
