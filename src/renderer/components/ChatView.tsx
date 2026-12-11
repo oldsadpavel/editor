@@ -13,7 +13,7 @@ import { isFavorite, openFavorite, removeFavorite, toggleFavorite } from '../fav
 import { PlanCard, ShellCard, TasksBar, ThinkingBlock, TodoCard, ToolDetails, openClaudeConfig, rewindTo } from './ChatExtras';
 import { enqueue, isTurnUnread, limitedUntil, markTurnRead, unreadTurns } from '../store';
 import { QueueBar } from './QueueBar';
-import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setKeepWarm, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
+import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setKeepWarm, handoffToNewChat, handoffRules, saveHandoffRules, DEFAULT_HANDOFF_RULES, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
 import { Markdown, basename, formatDuration, formatTime, plural, relPath } from '../util';
 import { DeployCard } from './Panels';
 import { SoundButton } from './SoundButton';
@@ -1449,6 +1449,20 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
   const history = useMemo(() => chat.turns.filter((t) => !isWarmPing(t)).map((t) => t.prompt).filter((p) => p && !p.startsWith('<')).reverse(), [chat.turns]);
   const histPos = useRef(-1);
 
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const submitToNewChat = async () => {
+    const t = text.trim();
+    if (!t && !attachments.length) return;
+    const sent = { text, attachments };
+    setText('');
+    setAttachments([]);
+    onSent();
+    const ok = await handoffToNewChat(chat.sessionId, t, { permissionMode: mode || undefined, model, effort, attachments: sent.attachments });
+    if (!ok) {
+      setText(sent.text);
+      setAttachments(sent.attachments);
+    }
+  };
   const submit = async (toQueue = false) => {
     const t = text.trim();
     if (!t && !attachments.length) return;
@@ -1540,6 +1554,7 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
       onDrop={onDrop}
     >
       <AttachmentChips paths={attachments} onRemove={(p) => setAttachments((a) => a.filter((x) => x !== p))} />
+      {rulesOpen && <HandoffRules onClose={() => setRulesOpen(false)} />}
       {menu.length > 0 && (
         <div className="slash-menu">
           {menu.map((c, i) => (
@@ -1784,6 +1799,17 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
         >
           📥
         </button>
+        {cold && (
+          <button
+            className="btn small handoff-btn"
+            disabled={!text.trim() && !attachments.length}
+            onClick={() => void submitToNewChat()}
+            onContextMenu={(e) => (e.preventDefault(), setRulesOpen(true))}
+            title={`🆕 В новый чат: создать чат «${chat.title}» взамен этого (тот закроется и останется в «Истории») и отправить вопрос туда.\nИстория не перезаписывается в кэш — новый чат начинает почти с нуля. Ему передаются правила, последние вопросы, незаконченные задачи и путь к прежнему транскрипту.\n\nПравый клик — правила для нового чата.`}
+          >
+            🆕
+          </button>
+        )}
         <button
           className={`btn primary small icon-only send-btn ${cold ? 'cold' : ''}`}
           disabled={!text.trim() && !attachments.length}
@@ -2563,7 +2589,7 @@ function useColdCache(chat: ChatSnapshot): string | null {
     `💸 Кэш остыл: последний запрос к модели был в ${hhmm(at)}, кэш живёт 1 час.`,
     `Этот вопрос заново запишет в кэш всю историю (~${Math.round(ctx / 1000)}k токенов): ≈ ${fmtUsd(c.cold)} только на это, плюс сам ответ.`,
     `С тёплым кэшем было бы ≈ ${fmtUsd(c.warm)}.`,
-    'Дешевле: /compact перед вопросом или новый чат. Чтобы кэш не остывал — галочка «🔥 держать кэш».',
+    'Дешевле: кнопка 🆕 рядом — новый чат с тем же названием (правила и выжимка прежнего передаются), или /compact. Чтобы кэш не остывал — галочка «🔥 держать кэш».',
   ].join('\n');
 }
 
@@ -2587,5 +2613,21 @@ function KeepWarm({ chat }: { chat: ChatSnapshot }) {
       <input type="checkbox" checked={on} onChange={(e) => setKeepWarm(chat.sessionId, e.target.checked)} />
       🔥 держать кэш{on && at ? (alive ? ` · до ${hhmm(at + CACHE_TTL_MS)}` : ' · остыл') : ''}
     </label>
+  );
+}
+
+/** Rules the «🆕 в новый чат» note starts with (one set for all chats, kept in localStorage). */
+function HandoffRules({ onClose }: { onClose: () => void }) {
+  const [v, setV] = useState(handoffRules);
+  return (
+    <div className="handoff-rules">
+      <div className="muted small">Правила для нового чата «🆕» — идут первыми, перед списком последних вопросов и путём к прежнему транскрипту:</div>
+      <textarea value={v} onChange={(e) => setV(e.target.value)} rows={6} />
+      <div className="hr-buttons">
+        <button className="btn small" onClick={() => setV(DEFAULT_HANDOFF_RULES)}>по умолчанию</button>
+        <button className="btn small" onClick={onClose}>отмена</button>
+        <button className="btn primary small" onClick={() => (saveHandoffRules(v), onClose())}>сохранить</button>
+      </div>
+    </div>
   );
 }

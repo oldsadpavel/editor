@@ -1,5 +1,5 @@
 import { useRef, useSyncExternalStore } from 'react';
-import { isHandoffOnly } from './threads';
+import { computeTasks, isHandoffOnly } from './threads';
 import { tagQuestion } from '../shared/qtag';
 import { isWarmPing } from '../shared/types';
 import type { AgentId, AgentInfo, Task } from '../shared/types';
@@ -1042,4 +1042,64 @@ export function shownStatus(c: ChatSnapshot | undefined): ChatSnapshot['status']
   if (!c) return undefined;
   if (c.status !== 'running' && c.status !== 'waiting' && c.tasks?.some((t) => t.status === 'running')) return 'running';
   return c.status;
+}
+
+// --- «🆕 в новый чат»: the cache of a long chat expired — go on in a fresh chat instead of rewriting the history ---
+
+const HANDOFF_RULES_KEY = 'mpi.handoffRules';
+export const DEFAULT_HANDOFF_RULES = [
+  'Это продолжение прежнего чата с тем же названием: он закрыт, чтобы не платить за перезапись длинной истории в кэш.',
+  'Не перечитывай его транскрипт целиком — открывай (Grep по ключевым словам, Read кусками) только если без прежнего контекста вопрос не решить.',
+  'Сначала посмотри память проекта (CLAUDE.md, memory) — там решения и договорённости из прежних чатов.',
+  'Незаконченные задачи из списка ниже не делай сам по себе — только если о них спрашивают.',
+].join('\n');
+export const handoffRules = () => localStorage.getItem(HANDOFF_RULES_KEY) ?? DEFAULT_HANDOFF_RULES;
+export const saveHandoffRules = (text: string) =>
+  text.trim() && text.trim() !== DEFAULT_HANDOFF_RULES ? localStorage.setItem(HANDOFF_RULES_KEY, text.trim()) : localStorage.removeItem(HANDOFF_RULES_KEY);
+
+/** Claude Code keeps a chat's transcript at ~/.claude/projects/<cwd with : \\ / . turned into ->/<session>.jsonl. */
+const transcriptHint = (cwd: string, id: string) => `~/.claude/projects/${cwd.replace(/[:\\/.]/g, '-')}/${id}.jsonl`;
+const oneLine = (s: string, n: number) => {
+  const x = s.replace(/\s+/g, ' ').trim();
+  return x.length > n ? x.slice(0, n - 1) + '…' : x;
+};
+
+/** The note the new chat starts with: rules, where the old chat is, what was going on there. */
+function handoffNote(old: ChatSnapshot): string {
+  const turns = old.turns.filter((t) => !t.prompt.startsWith('[MPI: подогрев кэша]'));
+  const open = computeTasks(turns).filter((t) => t.status === 'work' || t.status === 'wait' || t.status === 'ask');
+  const recent = turns.slice(-5).map((t) => `- ${new Date(t.startedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${oneLine(t.prompt, 220)}`);
+  const last = [...turns].reverse().find((t) => t.items.some((i) => i.kind === 'text'));
+  const lastText = last ? last.items.filter((i) => i.kind === 'text').map((i) => (i as { text: string }).text).join('\n') : '';
+  return [
+    `[Продолжение чата «${old.title}»]`,
+    handoffRules(),
+    '',
+    `Прежний чат: сессия ${old.sessionId}, транскрипт ${transcriptHint(old.cwd, old.sessionId)}`,
+    recent.length ? `Последние вопросы там:\n${recent.join('\n')}` : '',
+    open.length ? `Незаконченные задачи там:\n${open.map((t) => `- (${t.status === 'ask' ? 'ждала ответа пользователя' : 'в работе'}): ${oneLine(t.question, 200)}`).join('\n')}` : '',
+    lastText ? `Конец последнего ответа там:\n> ${oneLine(lastText.slice(-700), 700)}` : '',
+    '',
+    '--- Вопрос ---',
+  ]
+    .filter((x, i, a) => x !== '' || a[i - 1] !== '')
+    .join('\n')
+    // no #q tags inside: the new question must get a tag of its own (tagQuestion skips text that already has one)
+    .replace(/#q[0-9a-z]{4}\b/g, '');
+}
+
+/** A new chat with the same title, model and project replaces this one (which stays in «История»); the question goes there. */
+export async function handoffToNewChat(oldId: string, text: string, opts: SendOptions): Promise<boolean> {
+  const old = state.chats[oldId];
+  if (!old) return false;
+  const id = await newChat(old.cwd, old.agent, opts.model ?? old.model);
+  if (!id) return false;
+  await renameChat(id, old.title);
+  const ok = await sendPrompt(id, `${handoffNote(old)}\n${text}`, { ...opts, model: opts.model ?? old.model, effort: opts.effort ?? old.effort });
+  if (!ok) return false;
+  void closeChat(oldId);
+  // Claude Code names a new session by its first prompt: put the title back once the transcript exists
+  setTimeout(() => void renameChat(id, old.title), 8000);
+  toast(`🆕 Новый чат «${old.title}» — прежний закрыт (он в «Истории»)`);
+  return true;
 }
