@@ -106,8 +106,18 @@ export function TasksBar({ chat }: { chat: ChatSnapshot }) {
   const [open, setOpen] = useState(false);
   // «скрывать оконченные»: one setting for all chats, remembered
   const [hideDone, setHideDone] = useState(() => localStorage.getItem('mpi.tasksHideDone') !== '0');
-  const tasks = chat.tasks ?? [];
+  // «очистить»: finished tasks are hidden for good (ids remembered per chat)
+  const clearKey = `mpi.bgclear.${chat.sessionId}`;
+  const [cleared, setCleared] = useState<string[]>(() => JSON.parse(localStorage.getItem(clearKey) || '[]'));
+  useEffect(() => setCleared(JSON.parse(localStorage.getItem(clearKey) || '[]')), [clearKey]);
+  const tasks = (chat.tasks ?? []).filter((t) => t.status === 'running' || !cleared.includes(t.id));
   const running = tasks.filter((t) => t.status === 'running');
+  const clear = (e: { stopPropagation(): void }) => {
+    e.stopPropagation();
+    const ids = [...cleared, ...tasks.filter((t) => t.status !== 'running').map((t) => t.id)].slice(-500);
+    localStorage.setItem(clearKey, JSON.stringify(ids));
+    setCleared(ids);
+  };
   const shown = hideDone ? running : tasks;
   if (!tasks.length) return null;
   const label: Record<BgTask['status'], string> = { running: '⏳', completed: '✓', failed: '✕', stopped: '⏹' };
@@ -116,6 +126,11 @@ export function TasksBar({ chat }: { chat: ChatSnapshot }) {
       <div className="tk-head" onClick={() => setOpen(!open)}>
         <span className="twisty">{open ? '▾' : '▸'}</span> Фоновые задачи: {running.length ? <b>{running.length} идёт</b> : 'нет активных'}
         <span className="muted"> · всего {tasks.length}</span>
+        {tasks.length > running.length && (
+          <button className="btn small bar-clear" onClick={clear} title="Убрать оконченные задачи из списка (идущие остаются)">
+            🧹 очистить ({tasks.length - running.length})
+          </button>
+        )}
         {open && (
           <label className="tk-hide" onClick={(e) => e.stopPropagation()} title="Показывать только идущие задачи">
             <input

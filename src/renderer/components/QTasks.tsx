@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { ChatSnapshot } from '../../shared/types';
 import { focusChatTurn, isTurnUnread, markTurnRead, sendPrompt, toast, useStore } from '../store';
 import { type QTask, type TaskEvent, isNewAnswer, markThreadSeen, threadSeen } from '../threads';
@@ -39,7 +39,19 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
   const seen = threadSeen(chat.sessionId, tasks);
   // «новое» = an answer after the last look at this task that you haven't read in the chat either
   const isNew = (t: QTask) => isNewAnswer(t, seen) && t.events.some((e) => e.kind === 'answer' && e.status !== 'work' && e.at > (seen[t.tag] ?? 0) && !!chat.turns[e.turnIndex] && isTurnUnread(chat.sessionId, chat.turns[e.turnIndex]));
-  const recent = tasks.filter((t) => Date.now() - t.lastAt < RECENT_MS || t.status === 'work' || t.status === 'wait' || t.status === 'ask' || isNew(t));
+  // «очистить»: finished tasks up to that moment leave the list (still under «показать старые»)
+  const clearKey = `mpi.qclear.${chat.sessionId}`;
+  const [clearedAt, setClearedAt] = useState(() => Number(localStorage.getItem(clearKey)) || 0);
+  useEffect(() => setClearedAt(Number(localStorage.getItem(clearKey)) || 0), [clearKey]);
+  const finished = (t: QTask) => t.status === 'done' || t.status === 'fail';
+  const recent = tasks.filter((t) => !(finished(t) && t.lastAt <= clearedAt && !isNew(t)) && (Date.now() - t.lastAt < RECENT_MS || t.status === 'work' || t.status === 'wait' || t.status === 'ask' || isNew(t)));
+  const clearable = recent.filter((t) => finished(t) && !isNew(t)).length;
+  const clear = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const now = Date.now();
+    localStorage.setItem(clearKey, String(now));
+    setClearedAt(now);
+  };
   const list = old ? tasks : recent;
   const ready = recent.filter((t) => t.status === 'done').length;
   const need = recent.filter((t) => t.status === 'ask').length;
@@ -55,6 +67,11 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
         <span className="twisty">{open ? '▾' : '▸'}</span> 🧵 Задачи: {recent.length ? <b>готово {ready} из {recent.length}</b> : <span className="muted">за сутки нет</span>}
         {need > 0 && <span className="th-ask"> · ❓ {need} ждут тебя</span>}
         {fresh > 0 && <span className="th-new"> · {fresh} {fresh === 1 ? 'новый ответ' : fresh < 5 ? 'новых ответа' : 'новых ответов'}</span>}
+        {clearable > 0 && (
+          <button className="btn small bar-clear" onClick={clear} title="Убрать из списка готовые и неудавшиеся задачи (останутся в «показать старые»). Идущие, ждущие и с новыми ответами остаются.">
+            🧹 очистить готовые ({clearable})
+          </button>
+        )}
       </div>
       {open &&
         list.map((t) => (
