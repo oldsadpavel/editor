@@ -849,6 +849,12 @@ function handleMessage(s: ChatSession, m: SDKMessage) {
         for (const b of content) if (b.type === 'tool_result') resumedAgent(s, b);
         s.publish();
       }
+      // a subagent's final report (hand-back) — kept on the turn for «🧵 Задачи» (the builder takes meta messages only for this)
+      const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((b: any) => b?.text ?? '').join('\n') : '';
+      if (text.includes('<agent-message from=')) {
+        s.builder.ingest({ type: 'user', isMeta: true, message: { content: text }, timestamp: now });
+        s.publish();
+      }
       return;
     }
     case 'result': {

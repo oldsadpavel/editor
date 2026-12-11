@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ChatSnapshot } from '../../shared/types';
 import { focusChatTurn, isTurnUnread, markTurnRead, sendPrompt, toast, useStore } from '../store';
-import { type QTask, type TaskEvent, isNewAnswer, markThreadSeen, threadSeen } from '../threads';
+import { type BgRef, type QTask, type TaskEvent, isNewAnswer, markThreadSeen, threadSeen } from '../threads';
+import { call } from '../api';
 import { Markdown, formatTime } from '../util';
 
 /** «🧵 Задачи»: your questions with all their answers, grouped by the #q… tag (see shared/qtag.ts). */
@@ -80,6 +81,7 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
               {Q_STATE[t.status].icon}
             </span>
             <span className="th-title">{short(t.question)}</span>
+            {t.bg?.length ? <BgMark chat={chat} bg={t.bg} /> : null}
             {isNew(t) && <span className="th-badge">новое</span>}
             <span className="muted small th-time">{formatTime(t.lastAt)}</span>
           </div>
@@ -167,6 +169,7 @@ function QTaskModal({ chat, task, onClose }: { chat: ChatSnapshot; task: QTask; 
               {e.kind === 'answer' ? <Markdown text={stripTagLine(e.text)} cwd={chat.cwd} /> : <div className="th-q">{e.text}</div>}
             </div>
           ))}
+          {task.bg?.length ? <BgList chat={chat} bg={task.bg} /> : null}
           {task.status === 'wait' && (
             <div className="muted small" style={{ margin: 8 }}>
               Ответа по этой задаче ещё нет.
@@ -191,6 +194,82 @@ function QTaskModal({ chat, task, onClose }: { chat: ChatSnapshot; task: QTask; 
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+const BG_ICON: Record<BgRef['status'], string> = { running: '⏳', done: '✓', failed: '✕', stopped: '⏹' };
+
+/** A ref with what the live process knows now (running / progress / summary / output file). */
+function liveBg(chat: ChatSnapshot, b: BgRef): BgRef & { progress?: string } {
+  const t = chat.tasks?.find((x) => x.toolUseId === b.toolId);
+  if (!t) return b;
+  const status = t.status === 'running' ? 'running' : t.status === 'completed' ? 'done' : t.status;
+  return { ...b, status, summary: t.summary ?? b.summary, outputFile: t.outputFile ?? b.outputFile, progress: t.status === 'running' ? t.progress : undefined };
+}
+
+/** «⚙ 2» on a task row: how much background work it started (⏳ while some still runs). */
+function BgMark({ chat, bg }: { chat: ChatSnapshot; bg: BgRef[] }) {
+  const all = bg.map((b) => liveBg(chat, b));
+  const running = all.filter((b) => b.status === 'running').length;
+  return (
+    <span className={`th-bg ${running ? 'running' : ''}`} title={all.map((b) => `${BG_ICON[b.status]} ${b.title}`).join('\n')}>
+      {running ? '⏳' : '⚙'} {all.length}
+    </span>
+  );
+}
+
+/** In the task card: the subagents and background commands of this task, each opens to its result. */
+function BgList({ chat, bg }: { chat: ChatSnapshot; bg: BgRef[] }) {
+  return (
+    <div className="th-bglist">
+      <div className="th-ev-head">
+        <b>⚙ Фоновые задачи ({bg.length})</b>
+      </div>
+      {bg.map((b) => (
+        <BgItem key={b.toolId} chat={chat} b={liveBg(chat, b)} />
+      ))}
+    </div>
+  );
+}
+
+function BgItem({ chat, b }: { chat: ChatSnapshot; b: BgRef & { progress?: string } }) {
+  const [open, setOpen] = useState(false);
+  const [out, setOut] = useState<string | null>(null);
+  const showOutput = async () => {
+    if (!b.outputFile) return;
+    const r = await call<{ text: string; binary: boolean; size: number }>('fs:read', b.outputFile).catch((e) => (toast(String(e?.message ?? e), 'error'), null));
+    if (!r) return;
+    const text = r.binary ? '(двоичный файл)' : r.text;
+    setOut(text.length > 20000 ? '…\n' + text.slice(-20000) : text || '(пусто)');
+  };
+  const body = b.result || b.summary;
+  return (
+    <div className={`th-bg-item ${b.status}`}>
+      <div className="th-bg-head" onClick={() => setOpen(!open)} title="Показать результат">
+        <span className="twisty">{open ? '▾' : '▸'}</span>
+        <span>{BG_ICON[b.status]}</span>
+        <span className="th-bg-title">{b.title}</span>
+        <span className="muted small">
+          {b.kind === 'agent' ? `агент${b.agentType ? ' · ' + b.agentType : ''}` : 'команда'} · {formatTime(b.at)}
+          {b.doneAt ? ` → ${formatTime(b.doneAt)}` : ''}
+          {b.progress ? ` · ${b.progress}` : ''}
+        </span>
+      </div>
+      {open && (
+        <div className="th-bg-body">
+          {body ? <Markdown text={body} cwd={chat.cwd} /> : <div className="muted small">{b.status === 'running' ? 'Ещё работает — результат появится здесь, когда закончит.' : 'Результата в истории нет.'}</div>}
+          {b.outputFile && (
+            <div className="th-bg-out">
+              <span className="path-link small" onClick={() => void showOutput()}>
+                {out === null ? 'показать вывод' : 'обновить вывод'}
+              </span>
+              <span className="muted small"> · {b.outputFile}</span>
+              {out !== null && <pre className="sh-out">{out}</pre>}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

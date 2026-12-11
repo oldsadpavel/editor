@@ -55,6 +55,7 @@ function notes(prompt: string) {
     taskId: tag(m[1], 'task-id'),
     status: tag(m[1], 'status'),
     summary: tag(m[1], 'summary'),
+    result: tag(m[1], 'result'),
     outputFile: tag(m[1], 'output-file'),
   }));
 }
@@ -146,7 +147,27 @@ export interface TaskEvent {
   live?: boolean;
 }
 
+/** Background work a task started: a subagent (Agent / Task) or a background command (Bash run_in_background). */
+export interface BgRef {
+  /** The tool call that started it (BgTask.toolUseId of the live task). */
+  toolId: string;
+  kind: 'agent' | 'bash';
+  title: string;
+  agentType?: string;
+  at: number;
+  status: 'running' | 'done' | 'failed' | 'stopped';
+  /** agentId / background command id — the <task-notification> names it. */
+  taskId?: string;
+  /** A sync agent's report (its tool result), or the <result> of the notification. */
+  result?: string;
+  summary?: string;
+  outputFile?: string;
+  doneAt?: number;
+}
+
 export interface QTask {
+  /** Subagents and background commands started for this task, with their results (from the transcript). */
+  bg?: BgRef[];
   tag: string;
   question: string;
   at: number;
@@ -177,6 +198,8 @@ export function isHandoffOnly(turn: Turn): boolean {
  */
 export function computeTasks(turns: Turn[]): QTask[] {
   const byTag = new Map<string, QTask>();
+  /** background work by its task id (agentId / background command id) — for the reports that come later */
+  const bgById = new Map<string, BgRef>();
   /** agent id → tags handed to it and not reported on yet */
   const agentTags = new Map<string, Set<string>>();
   const add = (tag: string, e: TaskEvent) => {
@@ -188,6 +211,35 @@ export function computeTasks(turns: Turn[]): QTask[] {
   };
   turns.forEach((turn, i) => {
     const prompts = [{ prompt: turn.prompt, at: turn.startedAt }, ...(turn.more ?? []).map((m) => ({ prompt: m.prompt, at: m.at }))];
+    // reports of background work started earlier (<task-notification>): status, summary, result, output file
+    for (const p of prompts)
+      for (const n of notes(p.prompt)) {
+        const r = n.taskId ? bgById.get(n.taskId) : undefined;
+        if (!r) continue;
+        r.status = n.status === 'completed' ? 'done' : n.status === 'failed' || n.status === 'killed' ? 'failed' : n.status === 'stopped' ? 'stopped' : r.status;
+        r.summary = n.summary ?? r.summary;
+        // «the report was delivered as a message» — the report itself comes from that message (below / earlier)
+        if (n.result && !/report was delivered to you as a message/i.test(n.result)) r.result = n.result;
+        r.outputFile = n.outputFile ?? r.outputFile;
+        r.doneAt = p.at;
+      }
+    for (const h of turn.handbacks ?? []) {
+      const r = bgById.get(h.from);
+      if (!r) continue;
+      r.result = h.text;
+      if (r.status === 'running') r.status = 'done';
+      r.doneAt ??= h.at;
+    }
+    // a subagent's final report comes as its own message («<agent-message from="id"> … The report follows:» + the
+    // report indented by two spaces); the notification only points there
+    for (const p of prompts)
+      for (const m of p.prompt.matchAll(/<agent-message from="([^"]+)">[\s\S]*?The report follows:\n([\s\S]*?)(?:<\/agent-message>|$)/g)) {
+        const r = bgById.get(m[1]);
+        if (!r) continue;
+        r.result = m[2].replace(/^ {2}/gm, '').trim();
+        if (r.status === 'running') r.status = 'done';
+        r.doneAt ??= p.at;
+      }
     const askedHere: string[] = [];
     for (const p of prompts) {
       const { text, tag } = splitQTag(p.prompt);
@@ -220,6 +272,23 @@ export function computeTasks(turns: Turn[]): QTask[] {
       // an agent's report: for what was handed to it (still working on something — ⏳)
       if (!segs.length) for (const tag of reported) if (!askedHere.includes(tag)) add(tag, { kind: 'answer', turnIndex: i, at, text: answer, status: status ?? (handedOff ? 'work' : 'done'), live: turn.live });
     }
+    // background work started in this turn goes to the task whose tag line came last before it in the answer
+    // («#qab12 ⏳ …» then the Agent / Bash call); without one — to the latest question of this turn
+    let owner: string | undefined;
+    const fallback = askedHere[askedHere.length - 1] ?? [...reported][0];
+    for (const it of turn.items) {
+      if (it.kind === 'text') {
+        const tags = [...it.text.matchAll(/#(q[0-9a-z]{4})\b/g)].map((m) => m[1]).filter((x) => byTag.has(x));
+        if (tags.length) owner = tags[tags.length - 1];
+        continue;
+      }
+      if (it.kind !== 'tool') continue;
+      const ref = bgRefOf(it, turn.startedAt);
+      const t = ref && byTag.get(owner ?? fallback ?? '');
+      if (!ref || !t) continue;
+      (t.bg ??= []).push(ref);
+      if (ref.taskId) bgById.set(ref.taskId, ref);
+    }
     // what this turn handed to agents waits for their reports
     for (const id of handedTo) {
       const set = agentTags.get(id) ?? new Set<string>();
@@ -241,3 +310,40 @@ export function computeTasks(turns: Turn[]): QTask[] {
 
 /** A new answer: after the last look, and a real one — «передал агенту» (⏳) isn't news yet, the report will be. */
 export const isNewAnswer = (t: QTask, seen: Record<string, number>) => t.events.some((e) => e.kind === 'answer' && e.status !== 'work' && e.at > (seen[t.tag] ?? 0));
+
+/** A tool call that starts background work, as a BgRef (status from the call itself; reports update it later). */
+function bgRefOf(it: TurnItemTool, at: number): BgRef | undefined {
+  const detail = it.detail ?? '';
+  let input: any = {};
+  try {
+    input = JSON.parse(detail || '{}');
+  } catch {
+    /* cut: the fields below fall back to regexps */
+  }
+  const field = (name: string) => input[name] ?? detail.match(new RegExp(`"${name}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`))?.[1];
+  if (it.name === 'Agent' || it.name === 'Task') {
+    const async = /async agent launched|running in (the )?background/i.test(it.output ?? '');
+    return {
+      toolId: it.id,
+      kind: 'agent',
+      title: field('description') || it.summary,
+      agentType: field('subagent_type'),
+      at,
+      status: !it.done ? 'running' : it.error ? 'failed' : async ? 'running' : 'done',
+      result: async ? undefined : it.output,
+      taskId: agentIdOf(it),
+    };
+  }
+  if (it.name === 'Bash' && (input.run_in_background === true || /"run_in_background"\s*:\s*true/.test(detail))) {
+    return {
+      toolId: it.id,
+      kind: 'bash',
+      title: field('description') || String(field('command') ?? it.summary).slice(0, 140),
+      at,
+      status: it.error ? 'failed' : 'running',
+      taskId: it.output?.match(/ID:\s*([A-Za-z0-9_-]+)/)?.[1],
+      outputFile: it.output?.match(/(?:written to|output file)[:\s]+(\S+)/i)?.[1]?.replace(/[.,]$/, ''),
+    };
+  }
+  return undefined;
+}

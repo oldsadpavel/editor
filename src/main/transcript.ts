@@ -344,7 +344,15 @@ export class TurnBuilder {
 
   private ingestUser(entry: any, at: number) {
     const content = entry.message?.content;
-    if (entry.isMeta || entry.isCompactSummary) return;
+    if (entry.isMeta || entry.isCompactSummary) {
+      // a subagent's final report (hand-back) comes as a meta message: kept on the turn for «🧵 Задачи»
+      const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((b: any) => b?.text ?? '').join('\n') : '';
+      const from = text.match(/<agent-message from="([^"]+)">/)?.[1];
+      const report = text.match(/The report follows:\n([\s\S]*?)(?:<\/agent-message>|$)/)?.[1];
+      const turn = this.turns[this.turns.length - 1];
+      if (from && report && turn) (turn.handbacks ??= []).push({ from, text: report.replace(/^ {2}/gm, '').trim().slice(0, 60_000), at });
+      return;
+    }
     const cmd = typeof content === 'string' ? content.match(/<command-name>\/?([^<]+)<\/command-name>/)?.[1] : undefined;
     if (cmd) this.commands.push({ name: '/' + cmd.trim(), at });
     if (typeof content === 'string' && this.ingestBash(content, at, entry.uuid)) return;

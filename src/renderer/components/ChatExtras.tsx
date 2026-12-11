@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { BgTask, ChatSnapshot, PermissionRequest, ShellRun, TodoItem, Turn, TurnItemTool } from '../../shared/types';
 import { call } from '../api';
+import { computeTasks } from '../threads';
 import { closeChat, openChat, openFile, set, toast, updateDraft, useStore } from '../store';
 import { Markdown, basename, formatTime } from '../util';
 
@@ -106,6 +107,12 @@ export function TasksBar({ chat }: { chat: ChatSnapshot }) {
   const [open, setOpen] = useState(false);
   // «скрывать оконченные»: one setting for all chats, remembered
   const [hideDone, setHideDone] = useState(() => localStorage.getItem('mpi.tasksHideDone') !== '0');
+  // which 🧵 task each one was started for (by the Agent / Bash call)
+  const tagOf = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const q of computeTasks(chat.turns)) for (const b of q.bg ?? []) m.set(b.toolId, q.tag);
+    return m;
+  }, [chat.turns]);
   // «очистить»: finished tasks are hidden for good (ids remembered per chat)
   const clearKey = `mpi.bgclear.${chat.sessionId}`;
   const [cleared, setCleared] = useState<string[]>(() => JSON.parse(localStorage.getItem(clearKey) || '[]'));
@@ -154,6 +161,11 @@ export function TasksBar({ chat }: { chat: ChatSnapshot }) {
               {t.description || t.summary || t.id}
               {t.kind ? <span className="muted"> · {t.kind}</span> : null}
             </span>
+            {t.toolUseId && tagOf.get(t.toolUseId) ? (
+              <span className="qtag tk-tag" title="Задача, для которой это запущено — открыть (там и результат)" onClick={() => window.dispatchEvent(new CustomEvent('open-qtag', { detail: tagOf.get(t.toolUseId!) }))}>
+                #{tagOf.get(t.toolUseId)}
+              </span>
+            ) : null}
             {t.model && (
               <span
                 className={`tk-model ${t.modelGuess ? 'guess' : ''} ${t.launcher ? 'launcher' : ''}`}
