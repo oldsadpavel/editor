@@ -229,6 +229,13 @@ export function computeTasks(turns: Turn[]): QTask[] {
       if (set.size) agentTags.set(id, set);
     }
   });
+  // ❓ «нужен ты» is over once you wrote anything in this chat after that answer (the reply rarely carries the tag)
+  const asked = turns.flatMap((t) => (t.prompt.startsWith('[MPI: подогрев кэша]') ? [] : [t.startedAt, ...(t.more ?? []).map((m) => m.at)]));
+  for (const t of byTag.values()) {
+    if (t.status !== 'ask') continue;
+    const last = Math.max(...t.events.filter((e) => e.kind === 'answer').map((e) => e.at));
+    if (asked.some((at) => at > last)) t.status = 'done';
+  }
   return [...byTag.values()].sort((a, b) => b.lastAt - a.lastAt);
 }
 

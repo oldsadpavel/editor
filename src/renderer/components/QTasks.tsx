@@ -95,8 +95,14 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
           task={current}
           onClose={() => {
             markThreadSeen(chat.sessionId, current.tag);
-            // read here = read in the chat as well
-            for (const e of current.events) if (e.kind === 'answer' && chat.turns[e.turnIndex]) markTurnRead(chat.sessionId, chat.turns[e.turnIndex].id);
+            // read here = read in the chat as well — but one answer often covers several tasks (questions sent while
+            // Claude was busy join its turn): that turn is read only when none of its other tasks is still new
+            const others = tasks.filter((t) => t.tag !== current.tag && isNew(t));
+            for (const e of current.events) {
+              if (e.kind !== 'answer' || !chat.turns[e.turnIndex]) continue;
+              if (others.some((t) => t.events.some((x) => x.kind === 'answer' && x.turnIndex === e.turnIndex))) continue;
+              markTurnRead(chat.sessionId, chat.turns[e.turnIndex].id);
+            }
             setShown(null);
             bump((x) => x + 1);
           }}
