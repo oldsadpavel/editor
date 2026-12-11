@@ -55,7 +55,7 @@ export function StatsModal() {
               Окно с {new Date(since).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
               {resets ? ` до ${new Date(resets).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
               {used !== undefined ? ` · использовано ${pct(used)} 5-часового лимита` : ''}
-              {spend ? ` · ${askedAll} ${plural(askedAll)} за окно` : ''} · доля чата — по оценке стоимости токенов (Opus в 5 раз дороже Sonnet) · только открытые чаты
+              {spend ? ` · ${askedAll} ${plural(askedAll)} за окно` : ''} · доля чата — по оценке стоимости токенов (по ценам API: Opus 5.5 вдвое дороже Sonnet 5.5; чтение кэша ≈ в 20 раз дешевле, запись в кэш — в 1,25–2 раза дороже) · только открытые чаты
             </div>
             {!spend ? (
               <div className="muted">Считаю…</div>

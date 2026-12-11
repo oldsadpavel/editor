@@ -1966,15 +1966,25 @@ chatAccess.needsLogin = (sessionId: string, name: string) => {
 /** Opus / Fable (and the unnamed default, which is Opus on Max plans). */
 export const isExpensive = (model?: string) => !openrouter.isOr(model) && (!model || /opus|fable/i.test(model));
 
-/** $ per million tokens: input, output (cache read 0.1× input, cache write 1.25× input). */
-function price(model?: string): [number, number] {
-  if (!model || /opus|fable/i.test(model)) return [15, 75];
-  if (/haiku/i.test(model)) return [1, 5];
-  return [3, 15];
+/** $ per million tokens: input, output, cache read (API list prices; cache write is 1.25× input for 5 min, 2× for 1 h). */
+function price(model?: string): [number, number, number] {
+  const m = (model ?? '').toLowerCase();
+  if (!m || /opus-5-5/.test(m)) return [4, 20, 0.2];
+  if (/fable-5-2|mythos-5-2/.test(m)) return [8, 40, 0.2];
+  if (/fable|mythos/.test(m)) return [10, 50, 1];
+  if (/opus-(5|4-[5-9])/.test(m)) return [5, 25, 0.5];
+  if (/opus/.test(m)) return [15, 75, 1.5];
+  if (/sonnet-5-5/.test(m)) return [2, 10, 0.1];
+  if (/sonnet-5/.test(m)) return [2, 10, 0.2];
+  if (/haiku-5-5/.test(m)) return [0.1, 0.5, 0.01];
+  if (/haiku/.test(m)) return [1, 5, 0.1];
+  return [3, 15, 0.3];
 }
-const estOf = (e: { input: number; output: number; cacheRead: number; cacheWrite: number }, model?: string) => {
-  const [i, o] = price(model);
-  return (e.input * i + e.output * o + e.cacheRead * i * 0.1 + e.cacheWrite * i * 1.25) / 1e6;
+const estOf = (e: { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h?: number }, model?: string) => {
+  const [i, o, r] = price(model);
+  // older log entries do not say which TTL: Claude Code writes the cache for 1 hour
+  const w1h = e.cacheWrite1h === undefined ? e.cacheWrite : Math.min(e.cacheWrite1h, e.cacheWrite);
+  return (e.input * i + e.output * o + e.cacheRead * r + (e.cacheWrite - w1h) * i * 1.25 + w1h * i * 2) / 1e6;
 };
 
 /** The 5-hour window split into 15-minute buckets for the spending timeline. */

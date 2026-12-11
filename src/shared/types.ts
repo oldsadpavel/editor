@@ -189,6 +189,8 @@ export interface Turn {
 export interface TokenLogEntry extends TurnTokens {
   at: number;
   model?: string;
+  /** Part of cacheWrite written with the 1-hour TTL (billed 2x input instead of 1.25x). */
+  cacheWrite1h?: number;
 }
 
 export interface TurnTokens {

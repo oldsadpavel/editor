@@ -832,7 +832,7 @@ function TokensBadge({ turn }: { turn: Turn }) {
     `Вход: ${t.input.toLocaleString('ru-RU')}`,
     `Выход: ${t.output.toLocaleString('ru-RU')}`,
     `Запись в кеш: ${t.cacheWrite.toLocaleString('ru-RU')}`,
-    `Чтение из кеша: ${t.cacheRead.toLocaleString('ru-RU')} (дешевле в 10 раз)`,
+    `Чтение из кеша: ${t.cacheRead.toLocaleString('ru-RU')} (в 10–20 раз дешевле обычного входа)`,
     `Всего с кешем: ${(main + t.cacheRead).toLocaleString('ru-RU')}`,
     ...(turn.costUsd !== undefined ? [`Стоимость по ценам API: $${turn.costUsd.toFixed(4)}`] : []),
     ...tokenHistory(turn),
