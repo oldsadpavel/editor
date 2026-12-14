@@ -1,6 +1,6 @@
 import { useRef, useSyncExternalStore } from 'react';
 import { computeTasks, isHandoffOnly } from './threads';
-import { tagQuestion } from '../shared/qtag';
+import { newQTag, tagQuestion } from '../shared/qtag';
 import { isWarmPing } from '../shared/types';
 import type { AgentId, AgentInfo, Task } from '../shared/types';
 import type {
@@ -799,7 +799,7 @@ export async function sendPrompt(id: string, text: string, opts: SendOptions) {
   if (model === null) return false;
   if (model !== (opts.model ?? state.chats[id]?.model)) opts = { ...opts, model };
   // «🧵 Задачи»: the question gets its tag, Claude marks its answers with it (Claude Code chats)
-  if (!state.chats[id]?.agent || state.chats[id]?.agent === 'claude') text = tagQuestion(text);
+  if (!state.chats[id]?.agent || state.chats[id]?.agent === 'claude') text = text.trim() ? tagQuestion(text) : opts.attachments?.length ? newQTag() : text; // only files: a tag of its own too
   try {
     await call('chat:send', id, text, opts);
     return true;
