@@ -1730,12 +1730,12 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
           className={`auto-approve approve-all ${chat.autoApprove ? 'on' : ''}`}
           title={
             chat.autoApprove
-              ? 'Автоодобрение включено: всё, что Claude просит подтвердить (команды, правки, выполнение плана), одобряется само. Журнал — вкладка «Разрешения». Нажмите, чтобы выключить.'
-              : 'Автоодобрение: одобрять всё, что Claude просит подтвердить. Каждое решение пишется во вкладку «Разрешения».'
+              ? 'Подтверждать всё — включено: всё, что Claude просит подтвердить (команды, правки, выполнение плана), одобряется само. Журнал — вкладка «Разрешения». Нажмите, чтобы выключить.'
+              : 'Подтверждать всё (автоодобрение): одобрять всё, что Claude просит подтвердить. Каждое решение пишется во вкладку «Разрешения».'
           }
         >
           <input type="checkbox" checked={!!chat.autoApprove} onChange={(e) => setAutoApprove(chat.sessionId, e.target.checked)} />
-          ⚡ Подтверждать всё
+          ⚡
         </label>
         <LimitResume chat={chat} />
         {!chat.agent && (<>
@@ -1752,10 +1752,10 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
         </label>
         <label
           className={`auto-approve chrome ${chat.chrome ? 'on' : ''}`}
-          title="Claude in Chrome (/chrome): Claude управляет вашим Chrome через расширение — открывает страницы, кликает, читает, заполняет формы. Нужно расширение Claude in Chrome. Переключение перезапускает процесс Claude (история сохраняется)."
+          title="Chrome — Claude in Chrome (/chrome): Claude управляет вашим Chrome через расширение — открывает страницы, кликает, читает, заполняет формы. Нужно расширение Claude in Chrome. Переключение перезапускает процесс Claude (история сохраняется)."
         >
           <input type="checkbox" checked={!!chat.chrome} onChange={(e) => void call('chat:chrome', chat.sessionId, e.target.checked)} />
-          🌐 Chrome
+          🌐
         </label>
         </>)}
         {chat.remote && (
@@ -2521,7 +2521,7 @@ function LimitResume({ chat }: { chat: ChatSnapshot }) {
       }
     >
       <input type="checkbox" checked={on} onChange={(e) => void saveApp({ limitResume: e.target.checked })} />
-      ⏳ {at ? `продолжу в ${new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : 'После лимита'}
+      ⏳{at ? ` ${new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
     </label>
   );
 }

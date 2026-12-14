@@ -1287,3 +1287,9 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .composer.collapsed .composer-bar { display: none; }
 .composer.collapsed textarea { min-height: 30px; height: 30px !important; overflow: hidden; padding-top: 5px; padding-bottom: 5px; cursor: text; }
 .composer.collapsed.cold textarea { border-color: #d08a3a; }
+
+/* options and buttons above the input: the input stays the last line, next to the chat's bottom edge */
+.composer { display: flex; flex-direction: column; }
+.composer > textarea,
+.composer > textarea ~ :not(.composer-bar) { order: 2; }
+.composer > .composer-bar { order: 1; margin: 0 0 6px; }
