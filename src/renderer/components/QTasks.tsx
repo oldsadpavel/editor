@@ -8,6 +8,8 @@ import { Markdown, formatTime } from '../util';
 /** «🧵 Задачи»: your questions with all their answers, grouped by the #q… tag (see shared/qtag.ts). */
 
 const RECENT_MS = 24 * 3600_000;
+/** ⏳ without any news this long, nothing running: hanging, not working */
+const STALE_MS = 2 * 3600_000;
 const Q_STATE: Record<QTask['status'], { icon: string; label: string }> = {
   wait: { icon: '…', label: 'ждёт ответа' },
   work: { icon: '⏳', label: 'в работе' },
@@ -44,8 +46,21 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
   const clearKey = `mpi.qclear.${chat.sessionId}`;
   const [clearedAt, setClearedAt] = useState(() => Number(localStorage.getItem(clearKey)) || 0);
   useEffect(() => setClearedAt(Number(localStorage.getItem(clearKey)) || 0), [clearKey]);
-  const finished = (t: QTask) => t.status === 'done' || t.status === 'fail';
-  const recent = tasks.filter((t) => !(finished(t) && t.lastAt <= clearedAt && !isNew(t)) && (Date.now() - t.lastAt < RECENT_MS || t.status === 'work' || t.status === 'wait' || t.status === 'ask' || isNew(t)));
+  // ⏳ / … hanging for hours with nothing running (the agent's report got lost, the chat was restarted): clearable too
+  const stale = (t: QTask) =>
+    (t.status === 'work' || t.status === 'wait') && Date.now() - t.lastAt > STALE_MS && chat.status !== 'running' && !(t.bg ?? []).some((b) => liveBg(chat, b).status === 'running');
+  const finished = (t: QTask) => t.status === 'done' || t.status === 'fail' || stale(t);
+  // «✕» on a row: that task leaves the list until something new happens in it
+  const dismissKey = `mpi.qdismiss.${chat.sessionId}`;
+  const [dismissed, setDismissed] = useState<Record<string, number>>(() => JSON.parse(localStorage.getItem(dismissKey) || '{}'));
+  useEffect(() => setDismissed(JSON.parse(localStorage.getItem(dismissKey) || '{}')), [dismissKey]);
+  const dismiss = (e: React.MouseEvent, tag: string) => {
+    e.stopPropagation();
+    const next = Object.fromEntries([...Object.entries(dismissed), [tag, Date.now()]].slice(-500));
+    localStorage.setItem(dismissKey, JSON.stringify(next));
+    setDismissed(next);
+  };
+  const recent = tasks.filter((t) => !((dismissed[t.tag] ?? 0) >= t.lastAt && !isNew(t)) && !(finished(t) && t.lastAt <= clearedAt && !isNew(t)) && (Date.now() - t.lastAt < RECENT_MS || t.status === 'work' || t.status === 'wait' || t.status === 'ask' || isNew(t)));
   const clearable = recent.filter((t) => finished(t) && !isNew(t)).length;
   const clear = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -70,7 +85,7 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
         {fresh > 0 && <span className="th-new"> · {fresh} {fresh === 1 ? 'новый ответ' : fresh < 5 ? 'новых ответа' : 'новых ответов'}</span>}
         {clearable > 0 && (
           <button className="btn small bar-clear" onClick={clear} title="Убрать из списка готовые и неудавшиеся задачи (останутся в «показать старые»). Идущие, ждущие и с новыми ответами остаются.">
-            🧹 очистить готовые ({clearable})
+            🧹 очистить готовые{recent.some(stale) ? ' и зависшие' : ''} ({clearable})
           </button>
         )}
       </div>
@@ -84,6 +99,9 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
             {t.bg?.length ? <BgMark chat={chat} bg={t.bg} /> : null}
             {isNew(t) && <span className="th-badge">новое</span>}
             <span className="muted small th-time">{formatTime(t.lastAt)}</span>
+            <button className="th-dismiss" title="Убрать из списка (вернётся, если по задаче придёт что-то новое)" onClick={(e) => dismiss(e, t.tag)}>
+              ✕
+            </button>
           </div>
         ))}
       {open && tasks.length > recent.length && (

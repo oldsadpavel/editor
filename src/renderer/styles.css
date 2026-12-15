@@ -1293,3 +1293,7 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .composer > textarea,
 .composer > textarea ~ :not(.composer-bar) { order: 2; }
 .composer > .composer-bar { order: 1; margin: 0 0 6px; }
+
+.th-dismiss { flex: none; margin-left: 6px; padding: 0 5px; border: 0; background: none; color: var(--muted); cursor: pointer; opacity: 0; font-size: 12px; }
+.th-row:hover .th-dismiss { opacity: 0.8; }
+.th-dismiss:hover { opacity: 1; color: #ff8a8a; }

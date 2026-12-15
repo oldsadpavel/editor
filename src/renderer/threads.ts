@@ -199,7 +199,9 @@ export function isHandoffOnly(turn: Turn): boolean {
 export function computeTasks(turns: Turn[]): QTask[] {
   const byTag = new Map<string, QTask>();
   /** background work by its task id (agentId / background command id) — for the reports that come later */
-  const bgById = new Map<string, BgRef>();
+  const bgById = new Map<string, BgRef[]>();
+  /** the refs of an agent / command still waiting for its report (a resumed agent has one per SendMessage) */
+  const waiting = (id: string | undefined) => (id ? (bgById.get(id) ?? []).filter((r) => r.status === 'running') : []);
   /** agent id → tags handed to it and not reported on yet */
   const agentTags = new Map<string, Set<string>>();
   const add = (tag: string, e: TaskEvent) => {
@@ -214,31 +216,33 @@ export function computeTasks(turns: Turn[]): QTask[] {
     // reports of background work started earlier (<task-notification>): status, summary, result, output file
     for (const p of prompts)
       for (const n of notes(p.prompt)) {
-        const r = n.taskId ? bgById.get(n.taskId) : undefined;
-        if (!r) continue;
+        for (const r of waiting(n.taskId)) {
         r.status = n.status === 'completed' ? 'done' : n.status === 'failed' || n.status === 'killed' ? 'failed' : n.status === 'stopped' ? 'stopped' : r.status;
         r.summary = n.summary ?? r.summary;
         // «the report was delivered as a message» — the report itself comes from that message (below / earlier)
         if (n.result && !/report was delivered to you as a message/i.test(n.result)) r.result = n.result;
         r.outputFile = n.outputFile ?? r.outputFile;
         r.doneAt = p.at;
+        }
       }
     for (const h of turn.handbacks ?? []) {
-      const r = bgById.get(h.from);
-      if (!r) continue;
+      // the report came before the notification: refs already marked done by it get the report too
+      const refs = waiting(h.from).length ? waiting(h.from) : (bgById.get(h.from) ?? []).filter((r) => r.doneAt === undefined || r.doneAt >= h.at - 60_000).slice(-1);
+      for (const r of refs) {
       r.result = h.text;
       if (r.status === 'running') r.status = 'done';
       r.doneAt ??= h.at;
+      }
     }
     // a subagent's final report comes as its own message («<agent-message from="id"> … The report follows:» + the
     // report indented by two spaces); the notification only points there
     for (const p of prompts)
       for (const m of p.prompt.matchAll(/<agent-message from="([^"]+)">[\s\S]*?The report follows:\n([\s\S]*?)(?:<\/agent-message>|$)/g)) {
-        const r = bgById.get(m[1]);
-        if (!r) continue;
+        for (const r of waiting(m[1])) {
         r.result = m[2].replace(/^ {2}/gm, '').trim();
         if (r.status === 'running') r.status = 'done';
         r.doneAt ??= p.at;
+        }
       }
     const askedHere: string[] = [];
     for (const p of prompts) {
@@ -287,7 +291,7 @@ export function computeTasks(turns: Turn[]): QTask[] {
       const t = ref && byTag.get(owner ?? fallback ?? '');
       if (!ref || !t) continue;
       (t.bg ??= []).push(ref);
-      if (ref.taskId) bgById.set(ref.taskId, ref);
+      if (ref.taskId) bgById.set(ref.taskId, [...(bgById.get(ref.taskId) ?? []), ref]);
     }
     // what this turn handed to agents waits for their reports
     for (const id of handedTo) {
@@ -298,6 +302,9 @@ export function computeTasks(turns: Turn[]): QTask[] {
       if (set.size) agentTags.set(id, set);
     }
   });
+  // ⏳ «передал агенту» is over when everything handed over for it has reported (the report turn often answers under
+  // another tag, so the task itself never gets its ✓ line)
+  for (const t of byTag.values()) if (t.status === 'work' && t.bg?.length && t.bg.every((b) => b.status !== 'running') && !t.events.some((e) => e.live)) t.status = 'done';
   // ❓ «нужен ты» is over once you wrote anything in this chat after that answer (the reply rarely carries the tag)
   const asked = turns.flatMap((t) => (t.prompt.startsWith('[MPI: подогрев кэша]') ? [] : [t.startedAt, ...(t.more ?? []).map((m) => m.at)]));
   for (const t of byTag.values()) {
@@ -333,6 +340,12 @@ function bgRefOf(it: TurnItemTool, at: number): BgRef | undefined {
       result: async ? undefined : it.output,
       taskId: agentIdOf(it),
     };
+  }
+  if (it.name === 'SendMessage') {
+    const to = field('to');
+    if (!to) return undefined;
+    const msg = String(field('summary') || field('message') || it.summary).replace(/\n/g, ' ');
+    return { toolId: it.id, kind: 'agent', title: 'Агенту: ' + msg.slice(0, 120), at, status: it.error ? 'failed' : 'running', taskId: to };
   }
   if (it.name === 'Bash' && (input.run_in_background === true || /"run_in_background"\s*:\s*true/.test(detail))) {
     return {
