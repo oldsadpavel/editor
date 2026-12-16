@@ -33,7 +33,8 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
   useEffect(() => {
     const on = (e: Event) => {
       const tag = (e as CustomEvent<string>).detail;
-      if (tasks.some((t) => t.tag === tag)) setShown(tag);
+      const t = tasks.find((x) => x.tag === tag || x.merged?.includes(tag));
+      if (t) setShown(t.tag);
     };
     window.addEventListener('open-qtag', on);
     return () => window.removeEventListener('open-qtag', on);
@@ -96,6 +97,11 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
               {Q_STATE[t.status].icon}
             </span>
             <span className="th-title">{short(t.question)}</span>
+            {t.merged?.length ? (
+              <span className="th-bg" title={`Слиты в одну задачу: #${t.tag}, ${t.merged.map((m) => '#' + m).join(', ')}`}>
+                +{t.merged.length}
+              </span>
+            ) : null}
             {t.bg?.length ? <BgMark chat={chat} bg={t.bg} /> : null}
             {isNew(t) && <span className="th-badge">новое</span>}
             <span className="muted small th-time">{formatTime(t.lastAt)}</span>
@@ -166,6 +172,11 @@ function QTaskModal({ chat, task, onClose }: { chat: ChatSnapshot; task: QTask; 
         <div className="modal-head">
           <span>
             🧵 <span className="qtag">#{task.tag}</span>{' '}
+            {task.merged?.map((m) => (
+              <span key={m} className="qtag merged" title="Вопрос, слитый с этой задачей (тот же агент или Claude связал их)">
+                +#{m}
+              </span>
+            ))}{' '}
             <span className={`th-pill q-${task.status}`}>
               {Q_STATE[task.status].icon} {Q_STATE[task.status].label}
             </span>

@@ -156,6 +156,8 @@ export interface BgRef {
   agentType?: string;
   at: number;
   status: 'running' | 'done' | 'failed' | 'stopped';
+  /** The task it was started for. */
+  tag?: string;
   /** agentId / background command id — the <task-notification> names it. */
   taskId?: string;
   /** A sync agent's report (its tool result), or the <result> of the notification. */
@@ -168,6 +170,8 @@ export interface BgRef {
 export interface QTask {
   /** Subagents and background commands started for this task, with their results (from the transcript). */
   bg?: BgRef[];
+  /** Tags of later questions folded into this task (same agent, or Claude linked them «#qnew ↳ #qold»). */
+  merged?: string[];
   tag: string;
   question: string;
   at: number;
@@ -204,6 +208,8 @@ export function computeTasks(turns: Turn[]): QTask[] {
   const waiting = (id: string | undefined) => (id ? (bgById.get(id) ?? []).filter((r) => r.status === 'running') : []);
   /** agent id → tags handed to it and not reported on yet */
   const agentTags = new Map<string, Set<string>>();
+  /** [new tag, the task it continues] */
+  const links: [string, string][] = [];
   const add = (tag: string, e: TaskEvent) => {
     const t = byTag.get(tag);
     if (!t) return;
@@ -258,6 +264,8 @@ export function computeTasks(turns: Turn[]): QTask[] {
     }
     const answer = turnText(turn);
     const at = turn.answeredAt ?? turn.startedAt;
+    // «#qnew ⏳ ↳ #qold …»: Claude says a new question continues a task already going
+    for (const m of answer.matchAll(/#(q[0-9a-z]{4})\b[^\n#]{0,12}?(?:↳|→)\s*#(q[0-9a-z]{4})\b/g)) links.push([m[1], m[2]]);
     // agents this turn handed work to, and agents whose report this turn is
     const handedTo = new Set<string>();
     for (const it of turn.items) if (it.kind === 'tool') for (const id of [agentIdOf(it), sendTo(it)]) if (id) handedTo.add(id);
@@ -288,8 +296,15 @@ export function computeTasks(turns: Turn[]): QTask[] {
       }
       if (it.kind !== 'tool') continue;
       const ref = bgRefOf(it, turn.startedAt);
-      const t = ref && byTag.get(owner ?? fallback ?? '');
+      // the tag written into the agent's task / message names it best (Claude is told to put it there)
+      // (the message / prompt first: a summary may mention the task it relates to rather than its own)
+      const detail = it.detail ?? '';
+      const body = detail.slice(Math.max(0, detail.search(/"(message|prompt)"\s*:/)));
+      const tagIn = (x: string) => [...x.matchAll(/#(q[0-9a-z]{4})\b/g)].map((m) => m[1]).find((x) => byTag.has(x));
+      const named = ref ? tagIn(body) ?? tagIn(detail) : undefined;
+      const t = ref && byTag.get(named ?? owner ?? fallback ?? '');
       if (!ref || !t) continue;
+      ref.tag = t.tag;
       (t.bg ??= []).push(ref);
       if (ref.taskId) bgById.set(ref.taskId, [...(bgById.get(ref.taskId) ?? []), ref]);
     }
@@ -302,6 +317,7 @@ export function computeTasks(turns: Turn[]): QTask[] {
       if (set.size) agentTags.set(id, set);
     }
   });
+  mergeTasks(byTag, bgById, links);
   // ⏳ «передал агенту» is over when everything handed over for it has reported (the report turn often answers under
   // another tag, so the task itself never gets its ✓ line)
   for (const t of byTag.values()) if (t.status === 'work' && t.bg?.length && t.bg.every((b) => b.status !== 'running') && !t.events.some((e) => e.live)) t.status = 'done';
@@ -359,4 +375,56 @@ function bgRefOf(it: TurnItemTool, at: number): BgRef | undefined {
     };
   }
   return undefined;
+}
+
+/** A follow-up sent to the agent still busy with an earlier question, within this long: one job. */
+const SAME_JOB_MS = 3 * 3600_000;
+
+/**
+ * One job asked in several messages gets several tags. Folded into the earliest task: questions handed to the same
+ * agent (Agent, then SendMessage to it) close together, and the ones Claude linked itself («#qnew ↳ #qold»).
+ */
+function mergeTasks(byTag: Map<string, QTask>, bgById: Map<string, BgRef[]>, links: [string, string][]) {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.has(r)) r = parent.get(r)!;
+    return r;
+  };
+  const union = (a?: string, b?: string) => {
+    if (!a || !b || !byTag.has(a) || !byTag.has(b)) return;
+    let ra = find(a);
+    let rb = find(b);
+    if (ra === rb) return;
+    if (byTag.get(rb)!.at < byTag.get(ra)!.at) [ra, rb] = [rb, ra];
+    parent.set(rb, ra);
+  };
+  for (const refs of bgById.values()) {
+    const sorted = [...refs].sort((x, y) => x.at - y.at);
+    // only while the agent was still busy with the earlier one: a finished agent reused later for another job is not it
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      const cur = sorted[i];
+      const busy = prev.doneAt === undefined ? prev.status === 'running' : prev.doneAt > cur.at;
+      if (busy && cur.at - prev.at < SAME_JOB_MS) union(prev.tag, cur.tag);
+    }
+  }
+  for (const [a, b] of links) union(a, b);
+  for (const tag of [...byTag.keys()]) {
+    const root = find(tag);
+    if (root === tag) continue;
+    const t = byTag.get(tag)!;
+    const r = byTag.get(root)!;
+    // its question becomes a follow-up of the main task
+    r.events.push(...t.events.map((e) => (e.kind === 'ask' ? { ...e, kind: 'followup' as const } : e)));
+    r.events.sort((x, y) => x.at - y.at);
+    if (t.bg?.length) r.bg = [...(r.bg ?? []), ...t.bg].sort((x, y) => x.at - y.at);
+    // the latest news decides the status
+    if (t.lastAt > r.lastAt) {
+      r.lastAt = t.lastAt;
+      r.status = t.status;
+    }
+    r.merged = [...(r.merged ?? []), tag, ...(t.merged ?? [])];
+    byTag.delete(tag);
+  }
 }

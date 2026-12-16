@@ -1297,3 +1297,5 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .th-dismiss { flex: none; margin-left: 6px; padding: 0 5px; border: 0; background: none; color: var(--muted); cursor: pointer; opacity: 0; font-size: 12px; }
 .th-row:hover .th-dismiss { opacity: 0.8; }
 .th-dismiss:hover { opacity: 1; color: #ff8a8a; }
+
+.qtag.merged { opacity: 0.75; margin-left: 4px; }
