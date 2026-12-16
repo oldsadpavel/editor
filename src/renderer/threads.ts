@@ -188,9 +188,21 @@ const HANDED_OFF = /(?:пере|от)дал[аи]? (?:задачу )?агент|
 export function isHandoffOnly(turn: Turn): boolean {
   const toAgent = turn.items.some((i) => i.kind === 'tool' && (i.name === 'Agent' || i.name === 'Task' || i.name === 'SendMessage'));
   if (!toAgent) return false;
-  // nothing to read or do yet: it opens with «Передал агенту…», or «👉 Тебе сделать» says «Пока ничего»
   const text = turnText(turn);
-  return /^\s*(?:#+\s*)?(?:\*\*)?(?:пере|от)дал[аи]? (?:задачу |правк\S* )?агент/i.test(text) || /^\s*(?:#+\s*)?(?:👉\s*)?Тебе сделать\**\s*\n+\s*Пока ничего/i.test(text);
+  // every task of this answer is only ⏳ (handed over, in work): the report is the news, not this
+  // — unless «👉 Тебе сделать» asks for something real
+  const todo = text.match(/Тебе сделать\**\s*\n+([\s\S]*?)(?:\n#{1,6}\s|\n\*\*[^\n]*\*\*\s*\n|$)/i)?.[1]?.trim() ?? '';
+  const nothingToDo = !todo || /^(?:\d+\.\s*|[-*]\s*)?(?:Пока ничего|Ничего|Жди)/i.test(todo);
+  const segs = tagSegments(text);
+  if (segs.length && segs.every((s) => s.status === 'work') && nothingToDo) return true;
+  // nothing to read or do yet: it opens with «Передал агенту…» (after its tag line «#qab12 ⏳ …», if any), or
+  // «👉 Тебе сделать» says «Пока ничего» / «Ждите, пока агент сделает» / «жди отчёта»
+  const body = text.replace(/^\s*(?:[*_#>\s]*)#q[0-9a-z]{4}\b.*(?:\n|$)/gm, '');
+  return (
+    /^\s*(?:#+\s*)?(?:\*\*)?(?:пере|от)дал[аи]? (?:задачу |правк\S* )?агент/i.test(body) ||
+    /Тебе сделать\**\s*\n+\s*(?:\d+\.\s*|[-*]\s*)?(?:Пока ничего|Ничего|Жди)/i.test(text) ||
+    /^\s*(?:[-*]\s*)?Жди(?:те)?,? (?:пока|отч[её]т)/im.test(body.slice(0, 400))
+  );
 }
 
 /**
