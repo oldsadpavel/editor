@@ -230,6 +230,8 @@ export function computeTasks(turns: Turn[]): QTask[] {
   /** tags Claude answered with a block of their own */
   const ownBlock = new Set<string>();
   let lastTag: string | undefined;
+  /** the latest turn with an answer: its ❓ is what a short reply answers */
+  let lastAnswerTurn = -1;
   const isContinuation = (text: string) => {
     const body = questionBody(text);
     if (!body) return true;
@@ -294,7 +296,13 @@ export function computeTasks(turns: Turn[]): QTask[] {
         byTag.set(tag, { tag, question: text, at: p.at, lastAt: p.at, events: [{ kind: 'ask', turnIndex: i, at: p.at, text }], status: 'wait' });
         // a message that only carries something for the task going on — pasted terminal output, a screenshot without
         // words, a short «зашёл, что дальше» — belongs to the previous task, not a new one
-        if (lastTag && isContinuation(text)) (shortOnes.has(text) ? maybeLinks : links).push([tag, lastTag]);
+        // a short message right after Claude asked something (❓) is the answer to it: «2», «да», «первый вариант»
+        // — only a ❓ from Claude's latest answer (not an old one left hanging)
+        const asking = [...byTag.values()].find(
+          (x) => x.tag !== tag && x.status === 'ask' && x.events.some((e) => e.kind === 'answer' && e.turnIndex === lastAnswerTurn) && p.at - x.lastAt < 6 * 3600_000,
+        );
+        if (asking && questionBody(text).length <= 120) links.push([tag, asking.tag]);
+        else if (lastTag && isContinuation(text)) (shortOnes.has(text) ? maybeLinks : links).push([tag, lastTag]);
       }
       lastTag = tag;
     }
@@ -321,6 +329,7 @@ export function computeTasks(turns: Turn[]): QTask[] {
       // an agent's report: for what was handed to it (still working on something — ⏳)
       if (!segs.length) for (const tag of reported) if (!askedHere.includes(tag)) add(tag, { kind: 'answer', turnIndex: i, at, text: answer, status: status ?? (handedOff ? 'work' : 'done'), live: turn.live });
     }
+    if (answer && !turn.live) lastAnswerTurn = i;
     // background work started in this turn goes to the task whose tag line came last before it in the answer
     // («#qab12 ⏳ …» then the Agent / Bash call); without one — to the latest question of this turn
     let owner: string | undefined;
