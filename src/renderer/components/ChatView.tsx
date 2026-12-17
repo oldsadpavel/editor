@@ -1557,8 +1557,9 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusIn(false);
       }}
       onMouseEnter={() => {
+        // a short wait: the mouse passing over it on the way elsewhere doesn't open it
         window.clearTimeout(leaveTimer.current);
-        setHover(true);
+        leaveTimer.current = window.setTimeout(() => setHover(true), 120);
       }}
       onMouseLeave={() => {
         window.clearTimeout(leaveTimer.current);

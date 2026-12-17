@@ -1282,10 +1282,33 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .tk-tag { cursor: pointer; flex: none; }
 
 /* a quiet composer: only a thin input; the rest shows on focus, typing or hover */
+/* folding is animated: the rows slide and fade instead of jumping */
+.composer { transition: padding 0.22s ease; }
+.composer > .composer-target,
+.composer > .composer-bar {
+  max-height: 76px;
+  opacity: 1;
+  transition: max-height 0.32s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease 0.05s, margin 0.3s ease, padding 0.3s ease;
+}
+.composer > .composer-target { max-height: 24px; }
+.composer > textarea { transition: height 0.32s cubic-bezier(0.4, 0, 0.2, 1), min-height 0.32s cubic-bezier(0.4, 0, 0.2, 1), padding 0.32s ease, border-color 0.2s ease; }
 .composer.collapsed { padding-top: 5px; padding-bottom: 5px; }
-.composer.collapsed .composer-target,
-.composer.collapsed .composer-bar { display: none; }
+.composer.collapsed > .composer-target,
+.composer.collapsed > .composer-bar {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: max-height 0.24s ease, opacity 0.12s ease, margin 0.24s ease, padding 0.24s ease;
+}
 .composer.collapsed textarea { min-height: 30px; height: 30px !important; overflow: hidden; padding-top: 5px; padding-bottom: 5px; cursor: text; }
+@media (prefers-reduced-motion: reduce) {
+  .composer, .composer > .composer-target, .composer > .composer-bar, .composer > textarea { transition: none; }
+}
 .composer.collapsed.cold textarea { border-color: #d08a3a; }
 
 /* options and buttons above the input: the input stays the last line, next to the chat's bottom edge */
