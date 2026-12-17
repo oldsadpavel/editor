@@ -172,6 +172,8 @@ export interface QTask {
   bg?: BgRef[];
   /** Tags of later questions folded into this task (same agent, or Claude linked them «#qnew ↳ #qold»). */
   merged?: string[];
+  /** The folded questions themselves (in order), for the list row. */
+  parts?: string[];
   tag: string;
   question: string;
   at: number;
@@ -222,6 +224,22 @@ export function computeTasks(turns: Turn[]): QTask[] {
   const agentTags = new Map<string, Set<string>>();
   /** [new tag, the task it continues] */
   const links: [string, string][] = [];
+  /** short replies: linked only if Claude didn't answer them under their own tag */
+  const maybeLinks: [string, string][] = [];
+  const shortOnes = new Set<string>();
+  /** tags Claude answered with a block of their own */
+  const ownBlock = new Set<string>();
+  let lastTag: string | undefined;
+  const isContinuation = (text: string) => {
+    const body = questionBody(text);
+    if (!body) return true;
+    if (/^\S+@[\w.-]+:[^\n]*[#$]\s/.test(body) || /^(?:PS [A-Z]:\\|[A-Z]:\\[^\n]*>)/.test(body)) return true;
+    if (body.length <= 30 && !/\?/.test(body.slice(0, -1))) {
+      shortOnes.add(text);
+      return true;
+    }
+    return false;
+  };
   const add = (tag: string, e: TaskEvent) => {
     const t = byTag.get(tag);
     if (!t) return;
@@ -272,7 +290,13 @@ export function computeTasks(turns: Turn[]): QTask[] {
         t.events.push({ kind: 'followup', turnIndex: i, at: p.at, text: text.replace(/^↳\s*#q[0-9a-z]{4}:?\s*/, '') });
         t.lastAt = p.at;
         if (t.status === 'done') t.status = 'wait';
-      } else byTag.set(tag, { tag, question: text, at: p.at, lastAt: p.at, events: [{ kind: 'ask', turnIndex: i, at: p.at, text }], status: 'wait' });
+      } else {
+        byTag.set(tag, { tag, question: text, at: p.at, lastAt: p.at, events: [{ kind: 'ask', turnIndex: i, at: p.at, text }], status: 'wait' });
+        // a message that only carries something for the task going on — pasted terminal output, a screenshot without
+        // words, a short «зашёл, что дальше» — belongs to the previous task, not a new one
+        if (lastTag && isContinuation(text)) (shortOnes.has(text) ? maybeLinks : links).push([tag, lastTag]);
+      }
+      lastTag = tag;
     }
     const answer = turnText(turn);
     const at = turn.answeredAt ?? turn.startedAt;
@@ -288,6 +312,7 @@ export function computeTasks(turns: Turn[]): QTask[] {
     // only handed over (nothing to read yet): the same rule as for unread answers
     const handedOff = isHandoffOnly(turn);
     const segs = tagSegments(answer).filter((x) => byTag.has(x.tag));
+    for (const x of segs) ownBlock.add(x.tag);
     for (const x of segs) add(x.tag, { kind: 'answer', turnIndex: i, at, text: x.text, status: x.status, live: turn.live });
     if (answer) {
       const status = turn.live ? 'work' : undefined;
@@ -329,7 +354,7 @@ export function computeTasks(turns: Turn[]): QTask[] {
       if (set.size) agentTags.set(id, set);
     }
   });
-  mergeTasks(byTag, bgById, links);
+  mergeTasks(byTag, bgById, [...links, ...maybeLinks.filter(([t]) => !ownBlock.has(t))]);
   // ⏳ «передал агенту» is over when everything handed over for it has reported (the report turn often answers under
   // another tag, so the task itself never gets its ✓ line)
   for (const t of byTag.values()) if (t.status === 'work' && t.bg?.length && t.bg.every((b) => b.status !== 'running') && !t.events.some((e) => e.live)) t.status = 'done';
@@ -437,6 +462,23 @@ function mergeTasks(byTag: Map<string, QTask>, bgById: Map<string, BgRef[]>, lin
       r.status = t.status;
     }
     r.merged = [...(r.merged ?? []), tag, ...(t.merged ?? [])];
+    r.parts = [...(r.parts ?? []), t.question, ...(t.parts ?? [])];
     byTag.delete(tag);
   }
+}
+
+/** The words of a question: without its attachment list («Вложения: - путь»). */
+export function questionBody(text: string): string {
+  return text
+    .replace(/\n*(?:Вложения|Attachments):\s*\n(?:\s*-\s+[^\n]*\n?)*/gi, '')
+    .replace(/^🖼 ×\d+$/m, '')
+    .trim();
+}
+
+/** How a question reads in a list: its words, or what it carried when there are none. */
+export function questionLabel(text: string): string {
+  const body = questionBody(text);
+  if (body) return body;
+  const files = (text.match(/^\s*-\s+\S/gm) ?? []).length || Number(text.match(/🖼 ×(\d+)/)?.[1] ?? 0);
+  return files ? `🖼 вложени${files === 1 ? 'е' : 'я'}${files > 1 ? ' ×' + files : ''}` : '🖼 скриншот / файл';
 }

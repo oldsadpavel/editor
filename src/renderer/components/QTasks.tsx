@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ChatSnapshot } from '../../shared/types';
 import { focusChatTurn, isTurnUnread, markTurnRead, sendPrompt, toast, useStore } from '../store';
-import { type BgRef, type QTask, type TaskEvent, isNewAnswer, markThreadSeen, threadSeen } from '../threads';
+import { type BgRef, type QTask, type TaskEvent, isNewAnswer, markThreadSeen, questionLabel, threadSeen } from '../threads';
 import { call } from '../api';
 import { Markdown, formatTime } from '../util';
 
@@ -96,7 +96,15 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
             <span className="th-state" title={Q_STATE[t.status].label}>
               {Q_STATE[t.status].icon}
             </span>
-            <span className="th-title">{short(t.question)}</span>
+            <span className="th-title">
+              {short(questionLabel(t.question))}
+              {t.parts?.slice(-3).map((p, k) => (
+                <span key={k} className="th-part">
+                  ↳ {short(questionLabel(p), 90)}
+                </span>
+              ))}
+              {(t.parts?.length ?? 0) > 3 && <span className="th-part muted">… ещё {t.parts!.length - 3}</span>}
+            </span>
             {t.merged?.length ? (
               <span className="th-bg" title={`Слиты в одну задачу: #${t.tag}, ${t.merged.map((m) => '#' + m).join(', ')}`}>
                 +{t.merged.length}
