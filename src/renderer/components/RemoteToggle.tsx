@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { MainEvent, RemoteLinkStatus } from '../../shared/types';
+import type { MainEvent, PublicLinkStatus, RemoteLinkStatus } from '../../shared/types';
 import { bridge, call } from '../api';
 import { toast } from '../store';
 
@@ -35,6 +35,42 @@ export function RemoteToggle() {
         }}
       />
       📱 Телефон{st.enabled && phones ? ` · ${phones}` : ''}
+    </label>
+  );
+}
+
+/**
+ * 👥 Under the phone switch: public chats reachable from Insider («ИИ-чат», super-admins). Unchecked — the link is
+ * cut and Insider shows no chats, even the ones marked public.
+ */
+export function PublicToggle() {
+  const [st, setSt] = useState<PublicLinkStatus | null>(null);
+  useEffect(() => {
+    void call<PublicLinkStatus>('public:status').then(setSt);
+    return bridge.on((e: MainEvent) => e.type === 'publicLink' && setSt(e.status));
+  }, []);
+  if (!st) return null;
+  const people = st.viewers.length;
+  const cls = !st.enabled ? '' : st.online ? (people ? 'phone' : 'online') : st.chats ? 'connecting' : '';
+  const title = !st.enabled
+    ? 'Доступ из Insider выключен: публичные (👥) чаты никто не видит.\nВключить — суперадмины Insider («ИИ-чат») смогут писать в чаты, отмеченные 👥.'
+    : !st.chats
+      ? 'Доступ из Insider включён, но публичных чатов нет — отметьте чат галочкой 👥 под полем ввода.\nСнять галочку — отрезать доступ.'
+      : st.online
+        ? `Публичных чатов: ${st.chats}.${people ? '\nСейчас в них: ' + st.viewers.map((v) => v.name).join(', ') : ''}\nСнять галочку — сразу отрезать доступ из Insider.`
+        : 'Подключаюсь к Insider…';
+  return (
+    <label className={`tb-btn remote-toggle public-toggle ${cls}`} title={title}>
+      <input
+        type="checkbox"
+        checked={st.enabled}
+        onChange={(e) => {
+          const on = e.target.checked;
+          setSt({ ...st, enabled: on, online: on && st.online, viewers: on ? st.viewers : [] });
+          call('public:set', on).catch((err) => toast(err.message, 'error'));
+        }}
+      />
+      👥 Инсайдер{st.enabled && people ? ` · ${people}` : ''}
     </label>
   );
 }

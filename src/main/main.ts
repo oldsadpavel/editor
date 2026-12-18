@@ -245,6 +245,7 @@ handle('chat:public', async (id: string, on: boolean) => {
   publicLink.update();
 });
 handle('public:status', () => publicLink.status());
+handle('public:set', (on: boolean) => publicLink.setEnabled(!!on));
 handle('chat:remote', async (id: string, on: boolean) => (await ensure(id), claude.setRemote(id, on)));
 handle('chat:diff', async (id: string, turnIds: string[], file: string) => {
   await ensure(id);

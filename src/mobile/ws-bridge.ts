@@ -224,7 +224,7 @@ function onPc(m: PcMsg) {
     if (!m.to) void hello(); // the PC (re)connected: tell it who we are
     else if (first && subs.size) void sendMsg({ k: 'sub', from: PHONE_ID, ids: [...subs] }).catch(() => {});
   } else if (m.k === 'off') {
-    setLink({ state: 'error', pc: undefined, error: 'На компьютере выключен доступ с телефона' });
+    setLink({ state: 'error', pc: undefined, error: PUBLIC ? 'Владелец редактора выключил доступ из Insider («👥 Инсайдер»)' : 'На компьютере выключен доступ с телефона' });
   } else if (m.k === 'ack') {
     const w = m.to === PHONE_ID ? waiting.get(m.id) : undefined;
     if (w) w.acked = true;

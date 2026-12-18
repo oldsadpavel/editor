@@ -1332,3 +1332,10 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .chat-tabs .tab.public-running .ttitle { color: #ffb3d7; }
 @keyframes public-pulse { 50% { background: rgba(255, 95, 174, 0.26); } }
 .auto-approve.public.on { border-color: #9b6bff; color: #cdb6ff; }
+
+/* 📱 Телефон over 👥 Инсайдер: two narrow lines in the top bar */
+.link-toggles { display: inline-flex; flex-direction: column; justify-content: center; gap: 0; line-height: 1.15; }
+.link-toggles .remote-toggle { font-size: 11px; padding-top: 0; padding-bottom: 0; min-height: 0; height: auto; }
+.link-toggles .remote-toggle input { width: 11px; height: 11px; }
+.public-toggle.online { color: #b79cff; }
+.public-toggle.phone { color: #e0d2ff; background: rgba(155, 107, 255, 0.28); }

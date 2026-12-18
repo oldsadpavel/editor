@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import type { ChatSnapshot, MainEvent } from '../shared/types';
+import type { ChatSnapshot, MainEvent, PublicLinkStatus } from '../shared/types';
 import { decoder, encode, unpackArgs, type Codec, type PcMsg, type PhoneMsg } from '../shared/remote-wire';
-import { listen } from './bus';
+import { emit, listen } from './bus';
 import * as claude from './claude';
 import * as cloud from './cloud';
 import { handlers } from './rpc';
@@ -80,7 +80,9 @@ let backoff = 2000;
 let pinger: NodeJS.Timeout | null = null;
 const clients = new Map<string, Client>();
 
-const publicIds = () => claude.publicChats().map((c) => c.id);
+/** The «👥 Инсайдер» switch in the top bar (on unless turned off). */
+const enabled = () => stateFile.data.publicAccess !== false;
+const publicIds = () => (enabled() ? claude.publicChats().map((c) => c.id) : []);
 const isPublic = (id: unknown) => typeof id === 'string' && publicIds().includes(id);
 
 /** Who is in the public chats now (for the editor UI). */
@@ -110,7 +112,7 @@ export function init() {
 
 async function announce() {
   if (!cloud.signedServer()) return;
-  const chats = claude.publicChats().map((c) => ({ id: c.id, title: c.title, cwd: c.cwd, status: c.status }));
+  const chats = (enabled() ? claude.publicChats() : []).map((c) => ({ id: c.id, title: c.title, cwd: c.cwd, status: c.status }));
   await cloud.authorizedJson('/api/editor/public/announce', { method: 'POST', body: { pc: os.hostname(), version: app.getVersion(), chats } }).catch(() => {});
 }
 
@@ -180,6 +182,7 @@ async function onSocket(sock: WebSocket, raw: string) {
     }
   } else if (m.event === 'pusher_internal:subscription_succeeded') {
     online = true;
+    setTimeout(publishStatus, 0);
     backoff = 2000;
     if (pinger) clearInterval(pinger);
     pinger = setInterval(() => sock.readyState === WebSocket.OPEN && sock.send(JSON.stringify({ event: 'pusher:ping', data: {} })), 25_000);
@@ -201,7 +204,8 @@ async function onSocket(sock: WebSocket, raw: string) {
 const hello = (to?: string): PcMsg => ({ k: 'pc', to, name: os.hostname(), version: app.getVersion(), at: Date.now() });
 
 async function onClient(m: PhoneMsg, user: WebUser) {
-  if (typeof m.from !== 'string') return;
+  if (typeof m.from !== 'string' || !enabled()) return;
+  const known = clients.has(m.from);
   const c = clients.get(m.from) ?? { user, seen: 0, subs: new Set<string>() };
   c.user = user;
   c.seen = Date.now();
@@ -209,6 +213,7 @@ async function onClient(m: PhoneMsg, user: WebUser) {
   if (m.k === 'hello') await send(hello(m.from));
   else if (m.k === 'bye') clients.delete(m.from);
   else if (m.k === 'sub') c.subs = new Set((m.ids ?? []).filter(isPublic).slice(0, 20));
+  if (!known) publishStatus();
   else if (m.k === 'rpc') {
     void send({ k: 'ack', to: m.from, id: m.id }).catch(() => {});
     let res: PcMsg;
@@ -310,4 +315,18 @@ async function flush() {
   if (list.length) await send({ k: 'ev', list }).catch(() => {});
 }
 
-export const status = () => ({ online, channel, viewers: viewers(), enabled: stateFile.data.projects.length >= 0 });
+export const status = (): PublicLinkStatus => ({ enabled: enabled(), online, chats: claude.publicChats().length, viewers: viewers() });
+const publishStatus = () => emit({ type: 'publicLink', status: status() });
+setInterval(publishStatus, 30_000).unref();
+
+/** The switch: off — web clients are told, the socket is closed, Insider gets an empty list; nothing is accepted. */
+export async function setEnabled(on: boolean) {
+  if (!on && online) await Promise.race([send({ k: 'off' }).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
+  stateFile.data.publicAccess = on;
+  stateFile.save();
+  if (!on) {
+    disconnect();
+    await announce();
+  } else update();
+  publishStatus();
+}
