@@ -403,7 +403,8 @@ export const wsBridge = {
       open = [...open.filter((id) => pc.includes(id) || !seen.includes(id)), ...pc.filter((id) => !seen.includes(id) && !open.includes(id))];
       const patch = { openChats: open, pcOpenChats: pc, activeChat: (local.activeChat as string | undefined) && open.includes(local.activeChat as string) ? local.activeChat : (s.activeChat && open.includes(s.activeChat) ? s.activeChat : open[0]) };
       localStorage.setItem(LOCAL_STATE, JSON.stringify({ ...local, ...patch }));
-      const out = { ...s, ...local, ...patch, chatPanes: [], ...(phoneGroup !== undefined ? { activeGroup: phoneGroup } : {}) };
+      // Insider gets a trimmed state (no favorites, groups…): the renderer still expects the lists
+      const out = { favorites: [], groups: [], projects: [], ...s, ...local, ...patch, chatPanes: [], ...(phoneGroup !== undefined ? { activeGroup: phoneGroup } : {}) };
       lastState = JSON.stringify(out);
       return out as T;
     }

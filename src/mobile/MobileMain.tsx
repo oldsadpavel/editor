@@ -48,12 +48,17 @@ export function MobileMain() {
         <div className={`m-pane ${tab === 'chats' ? 'on' : ''}`}>
           <ChatPanel />
         </div>
-        <div className={`m-pane ${tab === 'files' ? 'on' : ''}`}>
-          <TreePanel />
-        </div>
-        <div className={`m-pane ${tab === 'editor' ? 'on' : ''}`}>
-          <EditorArea />
-        </div>
+        {/* Insider «ИИ-чат»: chats only — the owner's files and tree are not given out */}
+        {!PUBLIC && (
+          <div className={`m-pane ${tab === 'files' ? 'on' : ''}`}>
+            <TreePanel />
+          </div>
+        )}
+        {!PUBLIC && (
+          <div className={`m-pane ${tab === 'editor' ? 'on' : ''}`}>
+            <EditorArea />
+          </div>
+        )}
       </div>
       {!PUBLIC && <div className="m-tabs">
         <button className={tab === 'chats' ? 'on' : ''} onClick={() => setTab('chats')}>
