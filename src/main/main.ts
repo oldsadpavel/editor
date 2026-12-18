@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AgentId, AppState, DeployTarget, DirEntry, MainEvent, PermissionAnswer, SendOptions } from '../shared/types';
 import { emit, setSink } from './bus';
 import * as remoteLink from './remote-link';
+import * as publicLink from './public-link';
 import * as openrouter from './openrouter';
 import { handlers } from './rpc';
 import * as cache from './cache';
@@ -238,6 +239,12 @@ handle('chat:interrupt', async (id: string) => (await ensure(id), claude.interru
 handle('chat:restart', async (id: string) => (await ensure(id), claude.restart(id)));
 handle('chat:autoApprove', async (id: string, on: boolean) => (await ensure(id), claude.setAutoApprove(id, on)));
 handle('chat:keepWarm', async (id: string, on: boolean) => (await ensure(id), claude.setKeepWarm(id, on)));
+handle('chat:public', async (id: string, on: boolean) => {
+  await ensure(id);
+  claude.setPublic(id, on);
+  publicLink.update();
+});
+handle('public:status', () => publicLink.status());
 handle('chat:remote', async (id: string, on: boolean) => (await ensure(id), claude.setRemote(id, on)));
 handle('chat:diff', async (id: string, turnIds: string[], file: string) => {
   await ensure(id);
@@ -410,6 +417,7 @@ app.whenReady().then(() => {
   usage.startUsage();
   cloud.startAutoSync();
   remoteLink.init();
+  publicLink.init();
   serverTests.startServerTests();
   updates.startUpdateWatch();
   setTimeout(() => void keys.scanKeys(), 3000);

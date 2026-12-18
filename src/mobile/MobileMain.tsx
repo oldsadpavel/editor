@@ -9,6 +9,7 @@ import { TreePanel } from '../renderer/components/Tree';
 import { init, shownStatus, useStore } from '../renderer/store';
 
 import { startImages } from './images';
+import { PUBLIC } from './public-mode';
 
 export const initMain = () => {
   startImages((ch, ...a) => (window as any).bridge.invoke(ch, ...a));
@@ -52,7 +53,7 @@ export function MobileMain() {
           <EditorArea />
         </div>
       </div>
-      <div className="m-tabs">
+      {!PUBLIC && <div className="m-tabs">
         <button className={tab === 'chats' ? 'on' : ''} onClick={() => setTab('chats')}>
           {working ? <span className="spinner" /> : '💬'} Чаты{working ? ` · ${working}` : ''}
           {waiting ? <span className="m-wait-badge" title="Ждут вашего ответа">{waiting}</span> : null}
@@ -63,7 +64,7 @@ export function MobileMain() {
         <button className={tab === 'editor' ? 'on' : ''} onClick={() => setTab('editor')}>
           📝 Редактор{files ? ` · ${files}` : ''}
         </button>
-      </div>
+      </div>}
       <GitDialogHost />
       <ImageLightbox />
       <StatusModal />

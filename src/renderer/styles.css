@@ -1324,3 +1324,11 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .qtag.merged { opacity: 0.75; margin-left: 4px; }
 
 .th-title .th-part { display: block; font-size: 11.5px; color: var(--muted); font-weight: normal; margin-top: 1px; }
+
+/* 👥 public chats: violet tab; pink while it works */
+.chat-tabs .tab.public { box-shadow: inset 0 -2px 0 #9b6bff; background: rgba(155, 107, 255, 0.12); }
+.chat-tabs .tab.public .ttitle { color: #cdb6ff; }
+.chat-tabs .tab.public-running { box-shadow: inset 0 -2px 0 #ff5fae; background: rgba(255, 95, 174, 0.16); animation: public-pulse 1.6s ease-in-out infinite; }
+.chat-tabs .tab.public-running .ttitle { color: #ffb3d7; }
+@keyframes public-pulse { 50% { background: rgba(255, 95, 174, 0.26); } }
+.auto-approve.public.on { border-color: #9b6bff; color: #cdb6ff; }

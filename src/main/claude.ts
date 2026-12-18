@@ -222,6 +222,8 @@ class ChatSession {
   contextTokens: number | undefined;
   /** «🔥 держать кэш» and the last warming ping. */
   keepWarm = false;
+  /** «👥 Публичный»: every Insider super-admin can write here (public-link.ts). */
+  isPublic = false;
   warmedAt: number | undefined;
   private emitTimer: NodeJS.Timeout | null = null;
 
@@ -254,6 +256,7 @@ class ChatSession {
       suggestion: this.suggestion,
       contextTokens: this.contextTokens,
       keepWarm: this.keepWarm || undefined,
+      isPublic: this.isPublic || undefined,
       cacheAt: cacheTouchedAt(this),
       warmedAt: this.warmedAt,
       shellPending: this.shellContext.length || undefined,
@@ -375,6 +378,7 @@ export async function openChat(sessionId: string, cwdHint?: string): Promise<Cha
   s.effort = saved?.effort;
   s.autoApprove = !!saved?.autoApprove;
   s.keepWarm = !!saved?.keepWarm;
+  s.isPublic = !!saved?.isPublic;
   s.chrome = saved?.chrome ?? stateFile.data.defaultChrome ?? true;
   s.remote = false;
   s.approvals = approvals.forChat(sessionId);
@@ -472,7 +476,7 @@ function buildContent(text: string, attachments: string[], noImages = false) {
 }
 
 function rememberChatModel(s: ChatSession) {
-  stateFile.data.chatModels = { ...stateFile.data.chatModels, [s.id]: { model: s.model, effort: s.effort, autoApprove: s.autoApprove, remote: s.remote, chrome: s.chrome, keepWarm: s.keepWarm || undefined } };
+  stateFile.data.chatModels = { ...stateFile.data.chatModels, [s.id]: { model: s.model, effort: s.effort, autoApprove: s.autoApprove, remote: s.remote, chrome: s.chrome, keepWarm: s.keepWarm || undefined, isPublic: s.isPublic || undefined } };
   stateFile.save();
 }
 
@@ -1609,6 +1613,26 @@ setInterval(() => {
     );
   }
 }, 20_000).unref();
+
+export function setPublic(sessionId: string, on: boolean) {
+  const s = sessions.get(sessionId);
+  if (!s) return;
+  s.isPublic = on;
+  rememberChatModel(s);
+  s.publish(true);
+}
+
+/** Public chats that are open here (the flag is kept per chat; public-link opens the rest at start). */
+export function publicChats() {
+  return [...sessions.values()].filter((s) => s.isPublic && s.agent === 'claude').map((s) => ({ id: s.id, title: s.title, cwd: s.cwd, status: s.status }));
+}
+
+/** Chats marked public in the saved settings (open or not). */
+export function savedPublicIds() {
+  return Object.entries(stateFile.data.chatModels ?? {})
+    .filter(([, v]) => v?.isPublic)
+    .map(([k]) => k);
+}
 
 export function setKeepWarm(sessionId: string, on: boolean) {
   const s = sessions.get(sessionId);

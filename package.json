@@ -12,7 +12,8 @@
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
     "dist": "npm run build && electron-builder --win portable",
-    "install-local": "npm run dist && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1"
+    "install-local": "npm run dist && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-local.ps1",
+    "build:public": "vite build -c vite.mobile.config.ts --outDir ../../../insider/public/mpi-public --emptyOutDir"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.312",

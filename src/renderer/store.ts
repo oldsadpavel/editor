@@ -814,6 +814,11 @@ export function setAutoApprove(id: string, on: boolean) {
   void guard(call('chat:autoApprove', id, on));
 }
 
+export function setPublic(id: string, on: boolean) {
+  set((s) => (s.chats[id] ? { chats: { ...s.chats, [id]: { ...s.chats[id], isPublic: on } } } : {}));
+  void guard(call('chat:public', id, on));
+}
+
 export function setKeepWarm(id: string, on: boolean) {
   set((s) => (s.chats[id] ? { chats: { ...s.chats, [id]: { ...s.chats[id], keepWarm: on } } } : {}));
   void guard(call('chat:keepWarm', id, on));

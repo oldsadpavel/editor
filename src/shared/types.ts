@@ -232,6 +232,8 @@ export interface ChatSnapshot {
   contextTokens?: number;
   /** «🔥 держать кэш»: a ping after 58 min of quiet while the cache (1 h) is still alive. */
   keepWarm?: boolean;
+  /** «👥 Публичный»: open to every Insider super-admin (written from Insider → «ИИ-чат»), runs on this PC. */
+  isPublic?: boolean;
   /** When the prompt cache was last touched (the last request to the model), and the last warming ping. */
   cacheAt?: number;
   warmedAt?: number;
@@ -563,7 +565,7 @@ export interface AppState {
   remoteAccess?: boolean;
   /** Cloud settings storage; the tokens themselves live encrypted in cloud-auth.bin, not here. */
   cloud?: { server: string; auto: boolean; email?: string; name?: string; lastSyncAt?: number; hash?: string; choiceMade?: boolean };
-  chatModels?: Record<string, { model?: string; effort?: string; autoApprove?: boolean; remote?: boolean; chrome?: boolean; keepWarm?: boolean }>;
+  chatModels?: Record<string, { model?: string; effort?: string; autoApprove?: boolean; remote?: boolean; chrome?: boolean; keepWarm?: boolean; isPublic?: boolean }>;
   favoriteAnswers?: FavoriteAnswer[];
   /** Claude in Chrome for new chats (default on). */
   defaultChrome?: boolean;

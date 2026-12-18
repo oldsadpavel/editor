@@ -46,7 +46,7 @@ function Root() {
       <div className="m-login">
         <Logo size={110} animated className="boot-logo" />
         <div className="m-logo">MPI</div>
-        <div className="muted">Управление редактором на компьютере</div>
+        <div className="muted">{(window as any).__mpiPublic ? 'ИИ-чат Insider: общие чаты Claude для суперадминов' : 'Управление редактором на компьютере'}</div>
         <button
           className="btn primary"
           disabled={busy}

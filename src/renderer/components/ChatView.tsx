@@ -13,7 +13,7 @@ import { isFavorite, openFavorite, removeFavorite, toggleFavorite } from '../fav
 import { PlanCard, ShellCard, TasksBar, ThinkingBlock, TodoCard, ToolDetails, openClaudeConfig, rewindTo } from './ChatExtras';
 import { enqueue, isTurnUnread, limitedUntil, markTurnRead, unreadTurns } from '../store';
 import { QueueBar } from './QueueBar';
-import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setKeepWarm, handoffToNewChat, handoffRules, saveHandoffRules, DEFAULT_HANDOFF_RULES, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
+import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setKeepWarm, setPublic, handoffToNewChat, handoffRules, saveHandoffRules, DEFAULT_HANDOFF_RULES, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
 import { Markdown, basename, formatDuration, formatTime, plural, relPath } from '../util';
 import { DeployCard } from './Panels';
 import { SoundButton } from './SoundButton';
@@ -1739,6 +1739,19 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
           ⚡
         </label>
         <LimitResume chat={chat} />
+        {!chat.agent && !(window as any).__mpiPublic && (
+          <label
+            className={`auto-approve public ${chat.isPublic ? 'on' : ''}`}
+            title={
+              chat.isPublic
+                ? 'Публичный чат: в нём пишут все суперадмины Insider (раздел «ИИ-чат»), одобряют запросы Claude тоже они. Выполняется на этом компьютере. Каждое действие из Insider пишется в public-audit.jsonl. Снимите галочку, чтобы закрыть.'
+                : 'Публичный: открыть чат всем суперадминам Insider (раздел «ИИ-чат»). Они смогут писать, останавливать, менять режим и одобрять действия Claude. Выполняется всё здесь, на этом компьютере, с вашими доступами.'
+            }
+          >
+            <input type="checkbox" checked={!!chat.isPublic} onChange={(e) => setPublic(chat.sessionId, e.target.checked)} />
+            👥
+          </label>
+        )}
         {!chat.agent && (<>
         <label
           className={`auto-approve remote ${chat.remote ? 'on' : ''}`}

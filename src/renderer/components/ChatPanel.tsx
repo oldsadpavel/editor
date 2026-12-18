@@ -145,7 +145,8 @@ export function ChatPanel() {
     <div className="panel chat-panel">
       <div className="panel-head">
         <BlockHandle block="chat" />
-        <span className="panel-title">ИИ</span>
+        <span className="panel-title">{(window as any).__mpiPublic ? '👥 ИИ-чат' : 'ИИ'}</span>
+        {!(window as any).__mpiPublic && (<>
         <select
           className="project-select"
           value={cwd ?? ''}
@@ -167,6 +168,7 @@ export function ChatPanel() {
           </button>
           {showHistory && cwd && <History cwd={cwd} onClose={() => setShowHistory(false)} />}
         </div>
+        </>)}
         {active && (
           <button
             className="btn small"
@@ -211,9 +213,9 @@ export function ChatPanel() {
               data-tab-key={id}
               data-tab-label={`${c.title}${mark}${unread.includes(id) ? '  — новый ответ' : ''}`}
               data-tab-sort={app.chatMeta[id]?.completedAt ?? 0}
-              className={`tab ${id === active ? 'on' : ''} ${panes.includes(id) ? 'in-pane' : ''} ${unread.includes(id) ? 'unread unseen' : ''} ${c.compacting ? 'compacting' : ''}`}
+              className={`tab ${c.isPublic ? 'public' : ''} ${c.isPublic && c.status === 'running' ? 'public-running' : ''} ${id === active ? 'on' : ''} ${panes.includes(id) ? 'in-pane' : ''} ${unread.includes(id) ? 'unread unseen' : ''} ${c.compacting ? 'compacting' : ''}`}
               style={c.compacting ? compactFill(c.compacting) : undefined}
-              title={`${c.title}${unread.includes(id) ? '\nЕсть новый ответ — вы ещё не смотрели' : ''}\n${c.cwd}\nCtrl+клик — открыть рядом · двойной клик — переименовать · средняя кнопка мыши — закрыть`}
+              title={`${c.isPublic ? '👥 Публичный — пишут суперадмины Insider\n' : ''}${c.title}${unread.includes(id) ? '\nЕсть новый ответ — вы ещё не смотрели' : ''}\n${c.cwd}\nCtrl+клик — открыть рядом · двойной клик — переименовать · средняя кнопка мыши — закрыть`}
               onClick={(e) => (e.ctrlKey || e.metaKey ? openChatBeside(id) : openChat(id))}
               onDoubleClick={() => setEditing(id)}
               onContextMenu={(e) => {

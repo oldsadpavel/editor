@@ -4,8 +4,10 @@
  * code to the app by its scheme mpiremote://callback (useless without the PKCE verifier, kept only here).
  */
 
+import { PUBLIC, WEB_REDIRECT } from './public-mode';
+
 export const SERVER = (localStorage.getItem('mpi.server') || 'https://parts.mrkt.ru').replace(/\/+$/, '');
-const REDIRECT = localStorage.getItem('mpi.redirect') || 'https://parts.mrkt.ru/mpi-remote.html';
+const REDIRECT = localStorage.getItem('mpi.redirect') || (PUBLIC && !(window as any).Capacitor?.isNativePlatform?.() ? WEB_REDIRECT : 'https://parts.mrkt.ru/mpi-remote.html');
 const SCOPE = 'editor.config';
 const KEY = 'mpi.auth';
 
@@ -62,7 +64,7 @@ export async function startLogin() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
-        client_name: 'MPI Remote (Android)',
+        client_name: PUBLIC ? 'MPI · ИИ-чат Insider (веб)' : 'MPI Remote (Android)',
         redirect_uris: [REDIRECT],
         token_endpoint_auth_method: 'none',
         grant_types: ['authorization_code', 'refresh_token'],

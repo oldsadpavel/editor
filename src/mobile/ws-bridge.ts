@@ -3,6 +3,12 @@ import { decoder, encode, packArgs, type Codec, type PcMsg, type PhoneMsg } from
 import { api, setWho } from './auth';
 import { log } from './log';
 import { pasteImage, saveBlob } from './media';
+import { PUBLIC } from './public-mode';
+
+/** Public mode (Insider «ИИ-чат»): the owner's public channel; frames go through /api/editor/public/*. */
+let owner = 0;
+const AUTH_ROUTE = PUBLIC ? '/api/editor/public/auth' : '/api/editor/remote/auth';
+const sendFrame = (d: string) => api(PUBLIC ? '/api/editor/public/send' : '/api/editor/remote/send', PUBLIC ? { owner, d, socket_id: socketId } : { d, socket_id: socketId });
 
 /**
  * window.bridge of the phone app: the editor's renderer (store, chats, tree, editor) runs unchanged, its calls go to
@@ -16,7 +22,7 @@ const PHONE_ID = (() => {
   if (!id) localStorage.setItem('mpi.phoneId', (id = crypto.randomUUID()));
   return id;
 })();
-const PHONE_NAME = localStorage.getItem('mpi.phoneName') || (navigator.userAgent.match(/Android[^;)]*;\s*([^;)]+)/)?.[1] ?? 'Телефон').trim();
+let PHONE_NAME = localStorage.getItem('mpi.phoneName') || (navigator.userAgent.match(/Android[^;)]*;\s*([^;)]+)/)?.[1] ?? 'Телефон').trim();
 
 async function stream(data: Uint8Array, kind: 'compress' | 'decompress') {
   const s = new Blob([data as BlobPart]).stream().pipeThrough(kind === 'compress' ? new CompressionStream('deflate-raw') : new DecompressionStream('deflate-raw'));
@@ -132,9 +138,20 @@ async function connect() {
   }
   setLink({ state: 'connecting' });
   try {
-    const me = await api('/api/editor/remote/me');
-    channel = me.channel;
-    setWho(me.email, me.name);
+    if (PUBLIC) {
+      const r = await api('/api/editor/public/hosts');
+      setWho(r.me?.email, r.me?.name);
+      PHONE_NAME = r.me?.name || 'Insider';
+      const want = Number(localStorage.getItem('mpi.publicOwner') || 0);
+      const host = (r.hosts ?? []).find((h: any) => h.owner === want) ?? (r.hosts ?? [])[0];
+      if (!host) throw new Error('Сейчас нет открытых чатов: владелец редактора должен отметить чат «👥 публичный», и редактор должен быть запущен');
+      owner = host.owner;
+      channel = host.channel;
+    } else {
+      const me = await api('/api/editor/remote/me');
+      channel = me.channel;
+      setWho(me.email, me.name);
+    }
   } catch (e: any) {
     setLink({ state: 'error', error: e.message });
     log('error', 'Insider /me: ' + e.message);
@@ -150,7 +167,7 @@ async function connect() {
     if (e.event === 'pusher:connection_established') {
       socketId = JSON.parse(e.data).socket_id;
       try {
-        const a = await api('/api/editor/remote/auth', { socket_id: socketId, channel_name: channel });
+        const a = await api(AUTH_ROUTE, { socket_id: socketId, channel_name: channel });
         sock.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: a.auth, channel } }));
       } catch (err: any) {
         setLink({ state: 'error', error: err.message });
@@ -188,7 +205,10 @@ async function hello() {
   await sendMsg({ k: 'hello', from: PHONE_ID, name: PHONE_NAME }).catch(() => {});
   if (subs.size) void sendMsg({ k: 'sub', from: PHONE_ID, ids: [...subs] }).catch(() => {});
   clearTimeout(pcTimer);
-  pcTimer = window.setTimeout(() => !link.pc && setLink({ state: 'error', error: 'Компьютер не отвечает: редактор закрыт или на нём снята галочка «📱 Телефон»' }), 12_000);
+  pcTimer = window.setTimeout(
+    () => !link.pc && setLink({ state: 'error', error: PUBLIC ? 'Компьютер владельца не отвечает: редактор закрыт или публичных чатов больше нет' : 'Компьютер не отвечает: редактор закрыт или на нём снята галочка «📱 Телефон»' }),
+    12_000,
+  );
 }
 
 function onPc(m: PcMsg) {
@@ -230,7 +250,7 @@ function onPc(m: PcMsg) {
 let chain: Promise<void> = Promise.resolve();
 function sendMsg(msg: PhoneMsg): Promise<void> {
   const p = chain.then(async () => {
-    for (const d of await encode(msg, codec)) await api('/api/editor/remote/send', { d, socket_id: socketId });
+    for (const d of await encode(msg, codec)) await sendFrame(d);
   });
   chain = p.catch(() => {});
   return p;
