@@ -153,10 +153,22 @@ export async function transcriptImage(sessionId: string, uuid: string, index: nu
 }
 
 /** Saves a data URL (an image known only from a transcript) so it can be edited or opened. */
-export function saveDataUrl(url: string): string {
-  const m = url.match(/^data:([^;]+);base64,(.*)$/);
+export function saveDataUrl(url: string, name?: string): string {
+  const m = url.match(/^data:([^;,]*)(?:;[^,;]+=[^,;]*)*;base64,(.*)$/s);
   if (!m) throw new Error('Не картинка');
-  return saveBlob(Buffer.from(m[2], 'base64'), m[1]);
+  const bytes = Buffer.from(m[2], 'base64');
+  return name ? saveNamedAttachment(bytes, m[1] || 'application/octet-stream', name) : saveBlob(bytes, m[1]);
+}
+
+/** Files sent from MPI Remote / Insider «ИИ-чат» keep their own name (Claude sees «Отчёт.pdf», not a uuid). */
+export function saveNamedAttachment(bytes: Uint8Array, mime: string, name: string): string {
+  const clean = path
+    .basename(String(name).replace(/\\/g, '/'))
+    .replace(/[\x00-\x1f<>:"/\\|?*]+/g, '_')
+    .replace(/^[ .]+|[ .]+$/g, '')
+    .slice(0, 150);
+  const dir = path.join(dataDir(), 'attachments', new Date().toISOString().slice(0, 10), randomUUID().slice(0, 8));
+  return saveBlob(bytes, mime, clean || undefined, dir);
 }
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'vendor', 'dist', 'build', 'release', '.next', '.nuxt', '.cache', 'coverage', '.idea', '.vscode', '__pycache__', 'storage']);

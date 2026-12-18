@@ -175,6 +175,20 @@ export async function api(route: string, body?: unknown, retry = true): Promise<
   return json(res);
 }
 
+/** multipart upload to Insider (a file for the PC that is too big for socket frames) — same token as api(). */
+export async function apiUpload(route: string, form: FormData): Promise<any> {
+  let token = auth?.access ?? insiderToken();
+  if (!token) throw new Error('Не выполнен вход');
+  if (auth?.expiresAt && auth.expiresAt < Date.now() + 60_000) {
+    await refresh();
+    token = auth!.access;
+  }
+  const res = await fetch(`${SERVER}${route}`, { method: 'POST', headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }, body: form });
+  if (res.status === 401) throw new Error('Сессия истекла — обновите страницу и войдите заново');
+  if (res.status === 413) throw new Error('Файл больше 25 МБ');
+  return json(res);
+}
+
 export function setWho(email?: string, name?: string) {
   if (!auth) insiderWho = { email, name };
   if (auth) save({ ...auth, email, name });

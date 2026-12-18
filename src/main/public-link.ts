@@ -8,6 +8,7 @@ import { decoder, encode, unpackArgs, type Codec, type PcMsg, type PhoneMsg } fr
 import { emit, listen } from './bus';
 import * as claude from './claude';
 import * as cloud from './cloud';
+import { saveNamedAttachment } from './files';
 import { handlers } from './rpc';
 import { dataDir, stateFile } from './store';
 
@@ -46,11 +47,12 @@ const PUBLIC_ALLOWED = new Set([
   'chat:mcpList',
   'chat:stripImages',
   'attach:saveDataUrl',
+  'attach:fetch',
   'fs:image',
   'usage:get',
 ]);
 /** Calls that are not about one chat. */
-const NOT_CHAT = new Set(['state:get', 'agents:list', 'chat:busyCount', 'attach:saveDataUrl', 'fs:image', 'usage:get']);
+const NOT_CHAT = new Set(['state:get', 'agents:list', 'chat:busyCount', 'attach:saveDataUrl', 'attach:fetch', 'fs:image', 'usage:get']);
 const READ_ONLY = /^(state:get|agents:list|chat:(exists|open|status|commands|busyCount|mcpList|image|seen)|fs:image|usage:get)$/;
 
 const codec: Codec = {
@@ -236,6 +238,10 @@ async function call(user: WebUser, ch: string, args: unknown[]) {
   if (!PUBLIC_ALLOWED.has(ch)) throw new Error(`Из Insider недоступно: ${ch}`);
   if (!NOT_CHAT.has(ch) && !isPublic(args[0])) throw new Error('Этот чат не публичный');
   if (ch === 'fs:image' && !inAttachments(args[0])) throw new Error('Картинка вне вложений');
+  if (ch === 'attach:fetch') {
+    audit(user, ch, args);
+    return fetchAttachment(String(args[0] ?? ''), String(args[1] ?? ''));
+  }
   const fn = handlers.get(ch);
   if (!fn) throw new Error(`Нет обработчика ${ch}`);
   if (ch === 'chat:send') {
@@ -247,6 +253,23 @@ async function call(user: WebUser, ch: string, args: unknown[]) {
   if (ch === 'state:get') return publicState(value);
   if (isSnapshot(value)) return trimSnapshot(value);
   return value;
+}
+
+/** Attachment limit of Insider «ИИ-чат» (the same on the server). */
+const FETCH_MAX = 25 * 1024 * 1024;
+/**
+ * A file too big for socket frames: the web client put it into Insider's temporary storage (POST /api/editor/public/upload,
+ * 30 min); it is fetched here with this editor's own sign-in and saved into attachments under its name.
+ */
+async function fetchAttachment(id: string, name: string): Promise<string> {
+  if (!/^[A-Za-z0-9]{32}$/.test(id)) throw new Error('Неверная ссылка на вложение');
+  const server = cloud.signedServer();
+  if (!server) throw new Error('Редактор не вошёл в Insider');
+  const res = await cloud.authorizedFetch(`${server}/api/editor/public/file/${id}`);
+  if (!res || !res.ok) throw new Error(`Вложение не скачалось (HTTP ${res?.status ?? '—'})`);
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.length > FETCH_MAX) throw new Error('Вложение больше 25 МБ');
+  return saveNamedAttachment(buf, res.headers.get('content-type') || 'application/octet-stream', name || 'file');
 }
 
 /** Only what the public chats need: they are the open tabs, projects are theirs, nothing else of the owner's. */

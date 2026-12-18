@@ -1,5 +1,7 @@
 import { registerPlugin } from '@capacitor/core';
+import { apiUpload } from './auth';
 import { log } from './log';
+import { PUBLIC } from './public-mode';
 
 /**
  * Pictures from the phone into a chat: the clipboard (native plugin Clip) and picked files. Photos are shrunk on the
@@ -35,10 +37,30 @@ export async function shrink(dataUrl: string): Promise<string> {
   return c.toDataURL('image/jpeg', 0.85);
 }
 
-/** attach:saveBlob of the editor (bytes) → attach:saveDataUrl on the PC. */
-export async function saveBlob(rpc: (ch: string, args: unknown[]) => Promise<any>, bytes: Uint8Array, type: string) {
-  const url = await shrink(await blobToDataUrl(new Blob([bytes as BlobPart], { type: type || 'application/octet-stream' })));
-  return rpc('attach:saveDataUrl', [url]);
+/** Attachments of Insider «ИИ-чат»: per file (the server allows the same). */
+export const ATTACH_MAX = 25 * 1024 * 1024;
+/** Up to this size a file goes to the PC in socket frames; bigger ones through Insider's temporary storage. */
+const VIA_SOCKET_MAX = 1_500_000;
+
+/**
+ * attach:saveBlob of the editor (bytes, type, file name) → the PC saves it into its attachments and returns the path.
+ * Small files: attach:saveDataUrl in frames. Big ones (web build): upload to Insider, the PC fetches them (attach:fetch).
+ */
+export async function saveBlob(rpc: (ch: string, args: unknown[]) => Promise<any>, bytes: Uint8Array, type: string, name?: string) {
+  if (bytes.length > ATTACH_MAX) throw new Error(`Файл «${name || 'без имени'}» больше 25 МБ (${(bytes.length / 1048576).toFixed(1)} МБ)`);
+  const mime = type || 'application/octet-stream';
+  const blob = new Blob([bytes as BlobPart], { type: mime });
+  // (the Android app's own link has no attach:fetch — it keeps sending frames)
+  if (PUBLIC && bytes.length > VIA_SOCKET_MAX && !/^image\/(png|jpe?g|webp|bmp)/i.test(mime)) {
+    const form = new FormData();
+    form.append('file', blob, name || 'file');
+    const up = await apiUpload('/api/editor/public/upload', form);
+    return rpc('attach:fetch', [up.id, up.name || name || 'file']);
+  }
+  const url = await shrink(await blobToDataUrl(blob));
+  // a big picture was made JPEG on the way: the name follows
+  const named = name && url.startsWith('data:image/jpeg') && !/^image\/jpe?g/.test(mime) ? name.replace(/\.[^.]+$/, '') + '.jpg' : name;
+  return rpc('attach:saveDataUrl', named ? [url, named] : [url]);
 }
 
 /** «📋 Картинка»: the clipboard image saved on the PC; returns its path. */

@@ -199,7 +199,7 @@ handle('shell:open', (url: string) => shell.openExternal(url));
 handle('shell:openPath', (p: string) => files.openPath(p));
 
 handle('attach:saveBlob', (bytes: Uint8Array, mime: string, name?: string, dir?: string) => files.saveBlob(bytes, mime, name, dir));
-handle('attach:saveDataUrl', (url: string) => files.saveDataUrl(url));
+handle('attach:saveDataUrl', (url: string, name?: string) => files.saveDataUrl(url, typeof name === 'string' ? name : undefined));
 handle('clipboard:text', () => clipboard.readText());
 handle('clipboard:files', (dir?: string) => files.clipboardFiles(dir));
 handle('clipboard:pasteInto', (dir: string) => files.pasteInto(dir));

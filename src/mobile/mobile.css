@@ -117,3 +117,5 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
 .q-status.done { color: #6fbf73; }
 .q-status.err { color: #e06c75; }
 .m-app.m-public .m-pane.on > :first-child > :first-child { padding-right: 330px; }
+.m-body { position: relative; }
+.m-drop { position: absolute; inset: 6px; z-index: 30; display: flex; align-items: center; justify-content: center; border: 2px dashed #7aa2f7; border-radius: 10px; background: rgba(122, 162, 247, 0.12); color: #c0d0ff; font-size: 18px; pointer-events: none; }

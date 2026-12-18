@@ -8,7 +8,7 @@ import { isWarmPing } from '../../shared/types';
 import { CACHE_TTL_MS, fmtUsd, historyCost } from '../../shared/pricing';
 import type { ApprovalEntry, ChatSnapshot, FavoriteAnswer, FileEdit, PermissionRequest, Turn, TurnAttachment, TurnItem, TurnItemTool } from '../../shared/types';
 import { call, fileUrl } from '../api';
-import { isImage, pasteHasFiles, readPastedFiles } from '../clipboard';
+import { ATTACH_MAX_FILES, isImage, pasteHasFiles, readPastedFiles } from '../clipboard';
 import { isFavorite, openFavorite, removeFavorite, toggleFavorite } from '../favorites';
 import { PlanCard, ShellCard, TasksBar, ThinkingBlock, TodoCard, ToolDetails, openClaudeConfig, rewindTo } from './ChatExtras';
 import { enqueue, isTurnUnread, limitedUntil, markTurnRead, unreadTurns } from '../store';
@@ -1284,12 +1284,33 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
   const [effort, setEffort] = useState(chat.effort ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
   const busy = chat.status === 'running' || chat.status === 'waiting';
+  const pcOffline = useStore((s) => s.pcOffline);
   const activeFile = useStore((s) => s.activeFile);
 
   const addFiles = (paths: string[]) => {
     if (!paths.length) return;
-    setAttachments((a) => [...a, ...paths.filter((p) => !a.includes(p))]);
+    setAttachments((a) => {
+      const next = [...a, ...paths.filter((p) => !a.includes(p))];
+      // Insider «ИИ-чат»: a message carries at most ATTACH_MAX_FILES attachments
+      if ((window as any).__mpiPublic && next.length > ATTACH_MAX_FILES) {
+        toast(`Не больше ${ATTACH_MAX_FILES} вложений в одном сообщении — лишние не добавлены`, 'error');
+        return next.slice(0, ATTACH_MAX_FILES);
+      }
+      return next;
+    });
     ref.current?.focus();
+  };
+  /** Files dropped / pasted from the page: saved on the PC (errors — size, count, PC away — as a toast). */
+  const attachFiles = async (files: FileList | null | undefined, fallback = false) => {
+    if (pcOffline) return void toast(pcOffline, 'error');
+    const n = files?.length ?? 0;
+    const slow = (window as any).__mpiPublic && Array.from(files ?? []).some((f) => f.size > 1_500_000);
+    if (slow) toast(`Загружаю ${n > 1 ? `${n} файла(ов)` : `«${files![0].name}»`} на компьютер…`);
+    try {
+      addFiles(await readPastedFiles(files, { fallback }));
+    } catch (err: any) {
+      toast(err?.message ?? String(err), 'error');
+    }
   };
 
   // Big text goes to a file and the question gets a link to it: the chat history (and every re-read of it) stays small.
@@ -1322,12 +1343,7 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
       return;
     }
     e.preventDefault();
-    const files = e.clipboardData.files;
-    try {
-      addFiles(await readPastedFiles(files, { fallback: true }));
-    } catch (err: any) {
-      toast(err.message, 'error');
-    }
+    await attachFiles(e.clipboardData.files, true);
   };
 
   const onDrop = async (e: React.DragEvent) => {
@@ -1336,8 +1352,17 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
     // A file dragged from the project tree carries its path as text.
     const treePath = e.dataTransfer.getData('application/x-editor-path');
     if (treePath) return addFiles([treePath]);
-    addFiles(await readPastedFiles(e.dataTransfer.files));
+    await attachFiles(e.dataTransfer.files);
   };
+  // Insider «ИИ-чат»: files dropped anywhere on the chat (MobileMain) come here
+  useEffect(() => {
+    const onDropped = (e: Event) => {
+      if (get().app?.activeChat !== chat.sessionId) return;
+      void attachFiles((e as CustomEvent).detail as FileList);
+    };
+    window.addEventListener('chat-drop-files', onDropped);
+    return () => window.removeEventListener('chat-drop-files', onDropped);
+  });
 
   useEffect(() => {
     const onInsert = (e: Event) => {
@@ -1473,7 +1498,6 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
       setAttachments(sent.attachments);
     }
   };
-  const pcOffline = useStore((s) => s.pcOffline);
   const submit = async (toQueue = false) => {
     const t = text.trim();
     if (!t && !attachments.length) return;

@@ -30,6 +30,27 @@ export function MobileMain() {
   const working = useStore((s) => (s.app?.openChats ?? []).filter((id) => shownStatus(s.chats[id]) === 'running').length);
   const waiting = useStore((s) => (s.app?.openChats ?? []).filter((id) => s.chats[id]?.status === 'waiting').length);
   const first = useRef(true);
+  // Insider «ИИ-чат»: files can be dropped anywhere on the chat, not only on the input
+  const [dropping, setDropping] = useState(false);
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  const dropProps = PUBLIC
+    ? {
+        onDragOver: (e: React.DragEvent) => {
+          if (!hasFiles(e)) return;
+          e.preventDefault();
+          if (!dropping) setDropping(true);
+        },
+        onDragLeave: (e: React.DragEvent) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+        },
+        onDrop: (e: React.DragEvent) => {
+          setDropping(false);
+          if (e.defaultPrevented || !e.dataTransfer?.files?.length) return; // the input took it itself
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent('chat-drop-files', { detail: e.dataTransfer.files }));
+        },
+      }
+    : {};
   // opening a file in the tree shows the editor, opening a chat shows the chats
   useEffect(() => {
     if (first.current) return;
@@ -44,7 +65,8 @@ export function MobileMain() {
   }, []);
   return (
     <>
-      <div className="m-body">
+      <div className="m-body" {...dropProps}>
+        {dropping && <div className="m-drop">📎 Отпустите, чтобы прикрепить</div>}
         <div className={`m-pane ${tab === 'chats' ? 'on' : ''}`}>
           <ChatPanel />
         </div>

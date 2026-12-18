@@ -335,7 +335,7 @@ const LOCAL: Record<string, (...a: any[]) => unknown> = {
   },
   'chat:close': (id: string) => subscribe(id, false),
   // a picked / pasted file: bytes don't travel as JSON — a data URL (photos shrunk) saved on the PC
-  'attach:saveBlob': (bytes: Uint8Array, type: string) => saveBlob(rpc, bytes, type),
+  'attach:saveBlob': (bytes: Uint8Array, type: string, name?: string) => saveBlob(rpc, bytes, type, name),
   'fs:watch': () => undefined,
   'fs:unwatch': () => undefined,
   'notify:done': () => undefined,

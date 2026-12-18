@@ -12,9 +12,20 @@ export const isImage = (p: string) => IMAGE_EXT.test(p);
  *   the clipboard directly; that fallback only runs for paste, and only if there is no plain text to paste.
  * Returns [] when the event is ordinary text, so the caller can let the default paste happen.
  */
+/** Insider «ИИ-чат»: at most this many attachments per message, each up to ATTACH_MAX_MB. */
+export const ATTACH_MAX_FILES = 10;
+export const ATTACH_MAX_MB = 25;
+
 export async function readPastedFiles(files: FileList | null | undefined, opts: { dir?: string; fallback?: boolean } = {}): Promise<string[]> {
   const out: string[] = [];
-  for (const f of Array.from(files ?? [])) {
+  const list = Array.from(files ?? []);
+  if ((window as any).__mpiPublic) {
+    // checked before reading anything: a 300 MB video is refused at once, not after it is in memory
+    if (list.length > ATTACH_MAX_FILES) throw new Error(`Не больше ${ATTACH_MAX_FILES} файлов в одном сообщении (выбрано ${list.length})`);
+    const big = list.filter((f) => f.size > ATTACH_MAX_MB * 1024 * 1024);
+    if (big.length) throw new Error(`Больше ${ATTACH_MAX_MB} МБ: ${big.map((f) => `«${f.name}» (${(f.size / 1048576).toFixed(1)} МБ)`).join(', ')}`);
+  }
+  for (const f of list) {
     const p = bridge.pathForFile(f);
     if (p) out.push(p);
     else out.push(await call<string>('attach:saveBlob', new Uint8Array(await f.arrayBuffer()), f.type || 'application/octet-stream', f.name, opts.dir));
