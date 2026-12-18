@@ -576,6 +576,12 @@ function TurnBody({
       <div className="question">
         <div className="q-label">
           {turn.more?.length ? `Вопрос 1 из ${turn.more.length + 1}` : 'Вопрос'} · {formatTime(turn.startedAt)}
+          {(window as any).__mpiPublic && (
+            // Insider «ИИ-чат»: only what reached the PC is shown here — and what became of it there
+            <span className={`q-status ${turn.live ? 'run' : turn.error ? 'err' : 'done'}`}>
+              {turn.live ? ' · ⚙ выполняется' : turn.error ? ' · ✕ ошибка' : ' · ✓ готово'}
+            </span>
+          )}
         </div>
         {turn.prompt && !turn.shell && <PromptText prompt={turn.prompt} cwd={cwd} />}
         {turn.shellContext?.length ? (
@@ -592,7 +598,7 @@ function TurnBody({
           <div key={i} className={`q-more ${m.pending ? 'pending' : ''} ${isWithdrawn(sessionId, m) ? 'withdrawn' : ''}`} title={m.pending ? 'В очереди: Claude ещё не взял этот вопрос в работу' : 'Claude взял этот вопрос в работу'}>
             <div className="q-label">
               Вопрос {i + 2} из {turn.more!.length + 1} · {formatTime(m.at)} ·{' '}
-              {isWithdrawn(sessionId, m) ? '✕ отозван — Claude его пропустит' : m.pending ? '⏳ в очереди — Claude ещё не взял' : '✓ взят в работу — ответ общий'}
+              {isWithdrawn(sessionId, m) ? '✕ отозван — Claude его пропустит' : m.pending ? ((window as any).__mpiPublic ? '📨 доставлено, ждёт' : '⏳ в очереди — Claude ещё не взял') : '✓ взят в работу — ответ общий'}
               {m.pending && !isWithdrawn(sessionId, m) && (
                 <button className="btn small q-withdraw" title="Передумал: Claude пропустит этот вопрос" onClick={(e) => (e.stopPropagation(), void withdraw(sessionId, m))}>
                   ✕ отозвать
@@ -1467,9 +1473,12 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
       setAttachments(sent.attachments);
     }
   };
+  const pcOffline = useStore((s) => s.pcOffline);
   const submit = async (toQueue = false) => {
     const t = text.trim();
     if (!t && !attachments.length) return;
+    // the PC is away (phone / Insider): nothing is sent and nothing waits «for later» — the text stays in the field
+    if (pcOffline) return void toast(pcOffline, 'error');
     histPos.current = -1;
     if (t.startsWith('!') && t.length > 1 && !attachments.length) {
       setText('');
@@ -1524,7 +1533,8 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
       return;
     }
     // out of tokens: the question waits in the queue and goes on its own after the reset
-    if (toQueue || limitedUntil()) {
+    // Insider «ИИ-чат»: no local «send later» queue — a message either reaches the PC now or stays in the field
+    if (!(window as any).__mpiPublic && (toQueue || limitedUntil())) {
       enqueue(chat.sessionId, t, attachments);
       setText('');
       setAttachments([]);
@@ -1625,9 +1635,11 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
         </div>
       )}
       <ReplyChip sessionId={chat.sessionId} />
+      {pcOffline && <div className="m-offline-note">⛔ {pcOffline}. Отправка недоступна, пока компьютер не в сети.</div>}
       <textarea
         ref={ref}
         value={text}
+        disabled={!!pcOffline}
         placeholder={
           chat.remote && !(tabOffers.length && !busy)
             ? `«${chat.title}» · удалённый режим: вопрос уйдёт в тот же чат, что и на телефоне`
@@ -1844,7 +1856,7 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
         )}
         <button
           className={`btn primary small icon-only send-btn ${cold ? 'cold' : ''}`}
-          disabled={!text.trim() && !attachments.length}
+          disabled={!!pcOffline || (!text.trim() && !attachments.length)}
           onClick={() => void submit()}
           title={(busy ? 'Отправить (Enter): вопрос встанет в очередь за текущим ответом' : 'Отправить (Enter)') + (cold ? '\n\n' + cold : '')}
         >

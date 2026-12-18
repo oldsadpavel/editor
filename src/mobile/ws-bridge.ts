@@ -39,13 +39,20 @@ const codec: Codec = {
 };
 const decode = decoder(codec);
 
-export type LinkState = { state: 'connecting' | 'online' | 'error'; pc?: { name: string; version: string; at: number }; error?: string };
+export type LinkState = { state: 'connecting' | 'online' | 'error'; pc?: { name: string; version: string; at: number }; error?: string; lastSeen?: number };
+/** When the PC was heard from last (any frame from it, or its announce to Insider). */
+let lastSeen = 0;
+const hhmm = (t: number) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+/** «Компьютер не в сети (последний раз 14:05)» — the line shown in the header and next to the locked composer. */
+export const offlineText = (s: LinkState) => `Компьютер не в сети${s.lastSeen ? ` (последний раз ${hhmm(s.lastSeen)})` : ''}`;
 const stateListeners = new Set<(s: LinkState) => void>();
 let link: LinkState = { state: 'connecting' };
 function setLink(patch: Partial<LinkState>) {
   if (patch.state === 'error' && patch.error && patch.error !== link.error) log('warn', 'Связь: ' + patch.error);
-  link = { ...link, ...patch };
+  link = { ...link, ...patch, lastSeen: lastSeen || link.lastSeen };
   for (const l of stateListeners) l(link);
+  // the editor UI (composer) is locked while the PC is away — nothing is sent, nothing waits «for later»
+  (window as any).__mpiSetOffline?.(link.state === 'online' ? undefined : offlineText(link));
 }
 export const onLink = (fn: (s: LinkState) => void) => {
   stateListeners.add(fn);
@@ -144,7 +151,13 @@ async function connect() {
       PHONE_NAME = r.me?.name || 'Insider';
       const want = Number(localStorage.getItem('mpi.publicOwner') || 0);
       const host = (r.hosts ?? []).find((h: any) => h.owner === want) ?? (r.hosts ?? [])[0];
-      if (!host) throw new Error('Сейчас нет открытых чатов: владелец редактора должен отметить чат «👥 публичный», и редактор должен быть запущен');
+      if (host?.at) lastSeen = Math.max(lastSeen, host.at * 1000);
+      if (!host) {
+        // the PC stopped announcing (> 3 min): when it was last seen, if Insider still remembers
+        const gone = (r.offline ?? []).find((h: any) => h.owner === want) ?? (r.offline ?? [])[0];
+        if (gone?.at) lastSeen = Math.max(lastSeen, gone.at * 1000);
+        throw new Error(gone ? 'Редактор владельца закрыт или компьютер выключен' : 'Сейчас нет открытых чатов: владелец редактора должен отметить чат «👥 публичный», и редактор должен быть запущен');
+      }
       owner = host.owner;
       channel = host.channel;
     } else {
@@ -212,6 +225,8 @@ async function hello() {
 }
 
 function onPc(m: PcMsg) {
+  // other Insider users' frames come on the same channel — only the PC's own count
+  if ((m.k === 'pc' || m.k === 'ack' || m.k === 'res' || m.k === 'ev') && (!('to' in m) || !m.to || m.to === PHONE_ID)) lastSeen = Date.now();
   if (m.k === 'pc') {
     if (m.to && m.to !== PHONE_ID) return;
     clearTimeout(pcTimer);
@@ -274,14 +289,15 @@ function rpc(ch: string, args: unknown[]): Promise<any> {
 }
 
 function rpcRaw(ch: string, args: unknown[]): Promise<any> {
-  if (link.state !== 'online') return Promise.reject(new Error(link.error || 'Нет связи с компьютером'));
+  if (link.state !== 'online') return Promise.reject(new Error(PUBLIC ? offlineText(link) : link.error || 'Нет связи с компьютером'));
   const id = ++seq;
   return new Promise((resolve, reject) => {
     const timer = window.setTimeout(() => {
       waiting.delete(id);
       reject(new Error('Компьютер не ответил за 2 минуты'));
     }, 120_000);
-    const ackWait = 20_000;
+    // Insider «ИИ-чат»: N s without the PC's ack — the message is not shown as sent, its text goes back to the field
+    const ackWait = PUBLIC ? ACK_PUBLIC_MS : 20_000;
     waiting.set(id, { resolve, reject, timer });
     // the PC acknowledges every call at once: no ack in 10 s — it is gone (closed, switched off, asleep)
     window.setTimeout(() => {
@@ -289,9 +305,9 @@ function rpcRaw(ch: string, args: unknown[]): Promise<any> {
       if (!w || w.acked) return;
       waiting.delete(id);
       clearTimeout(w.timer);
-      setLink({ state: 'error', pc: undefined, error: 'Компьютер не отвечает: редактор закрыт или на нём снята галочка «📱 Телефон»' });
+      setLink({ state: 'error', pc: undefined, error: PUBLIC ? 'Компьютер владельца не ответил' : 'Компьютер не отвечает: редактор закрыт или на нём снята галочка «📱 Телефон»' });
       void hello();
-      reject(new Error('Компьютер не отвечает'));
+      reject(new Error(PUBLIC ? 'Компьютер не ответил — сообщение не отправлено, текст остался в поле' : 'Компьютер не отвечает'));
     }, ackWait);
     sendMsg({ k: 'rpc', from: PHONE_ID, id, ch, args: packArgs(args) }).catch((e) => {
       log('error', `Отправка ${ch}: ${e.message}`);
@@ -360,11 +376,22 @@ function shift(s: any) {
   return from >= 0 ? { ...s, turnsFrom: from } : { ...s, turns: s.turns.slice(-from), turnsFrom: 0 };
 }
 
+/** How long the Insider «ИИ-чат» waits for the PC to confirm it got a call. */
+const ACK_PUBLIC_MS = 15_000;
+/** What the owner's PC answers for Insider (main/public-link.ts PUBLIC_ALLOWED) — the rest is answered here. */
+const PUBLIC_ALLOWED = new Set(['state:get', 'agents:list', 'chat:exists', 'chat:open', 'chat:send', 'chat:interrupt', 'chat:restart', 'chat:autoApprove', 'chat:keepWarm', 'chat:stopTask', 'chat:mode', 'chat:options', 'chat:status', 'chat:commands', 'chat:permission', 'chat:seen', 'chat:image', 'chat:busyCount', 'chat:mcpList', 'chat:stripImages', 'attach:saveDataUrl', 'fs:image', 'usage:get']);
+/** The editor's start-up asks for these too: harmless empty answers instead of «Из Insider недоступно». */
+const PUBLIC_EMPTY: Record<string, unknown> = { 'problems:list': [], 'deploys:list': [], 'chat:list': [], 'fs:exists': false, 'files:search': [] };
+
 let started = false;
 export const wsBridge = {
   async invoke<T = any>(channel: string, ...args: unknown[]): Promise<T> {
     started = true;
     if (LOCAL[channel]) return (await LOCAL[channel](...args)) as T;
+    if (PUBLIC && !PUBLIC_ALLOWED.has(channel)) {
+      if (channel in PUBLIC_EMPTY) return PUBLIC_EMPTY[channel] as T;
+      throw new Error(`Из Insider недоступно: ${channel}`);
+    }
     if (channel === 'state:get') {
       const s = await rpc('state:get', []);
       const local = localLayout();

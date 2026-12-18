@@ -106,3 +106,14 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
 .m-wait { padding: 0; }
 .m-wait .boot { height: 100%; width: 100%; }
 .m-login .boot-logo { margin-bottom: -6px; }
+
+/* Insider «ИИ-чат»: PC status in the header, the note over the locked composer */
+.m-head .m-pc.m-pc-public { max-width: none; white-space: nowrap; }
+.m-pc-public.online { color: #6fbf73; }
+.m-pc-public.error { color: #e06c75; }
+.m-offline-note { color: #e06c75; font-size: 12px; padding: 4px 8px; }
+.composer textarea:disabled { opacity: 0.5; cursor: not-allowed; }
+.q-status.run { color: #c9b440; }
+.q-status.done { color: #6fbf73; }
+.q-status.err { color: #e06c75; }
+.m-app.m-public .m-pane.on > :first-child > :first-child { padding-right: 330px; }

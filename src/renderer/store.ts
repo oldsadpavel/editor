@@ -74,6 +74,8 @@ export interface LightboxItem {
 
 export interface Store {
   app: AppState | null;
+  /** MPI Remote / Insider «ИИ-чат»: the PC is not reachable — why (the composer is locked, nothing is queued). */
+  pcOffline?: string;
   /** Coding agents besides Claude Code (installed, logged in, models). */
   agents: AgentInfo[];
   showAgents?: boolean;

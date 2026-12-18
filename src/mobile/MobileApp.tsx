@@ -7,7 +7,10 @@ import { Logo } from '../renderer/components/Logo';
 import { finishLogin, logout, signedIn, startLogin, viaInsider, who } from './auth';
 import { log, setAppVersion, startLogging } from './log';
 import { check, currentBuild, install, type Available } from './update';
-import { onLink, onPending, resync, start, type LinkState } from './ws-bridge';
+import { offlineText, onLink, onPending, resync, start, type LinkState } from './ws-bridge';
+import { PUBLIC } from './public-mode';
+
+const PUBLIC_WEB = PUBLIC && !(window as any).Capacitor?.isNativePlatform?.();
 
 /** MPI Remote: sign-in → connection to the PC → the editor's own chats / tree / editor, one screen at a time. */
 function Root() {
@@ -89,11 +92,18 @@ function Connected({ onLogout }: { onLogout: () => void }) {
   }, [link.state, Main]);
   const me = who();
   return (
-    <div className="m-app">
+    <div className={`m-app ${PUBLIC_WEB ? 'm-public' : ''}`}>
       <div className="m-head">
         <PendingSpinner />
         <span className={`m-dot ${link.state}`} />
-        <span className="m-pc" title="Нажмите — заново загрузить открытые чаты с компьютера" onClick={() => void resync()}>{link.pc ? link.pc.name : link.state === 'connecting' ? 'Подключение…' : 'Нет связи'}</span>
+        {PUBLIC_WEB ? (
+          // Insider «ИИ-чат»: is the owner's PC there right now (its frames / announce, fresh within 3 min)
+          <span className={`m-pc m-pc-public ${link.state}`} title={link.pc ? `Компьютер: ${link.pc.name}. Нажмите — заново загрузить чаты` : link.error || ''} onClick={() => void resync()}>
+            {link.state === 'online' ? 'Компьютер в сети' : link.state === 'connecting' && !link.lastSeen ? 'Подключение…' : offlineText(link)}
+          </span>
+        ) : (
+          <span className="m-pc" title="Нажмите — заново загрузить открытые чаты с компьютера" onClick={() => void resync()}>{link.pc ? link.pc.name : link.state === 'connecting' ? 'Подключение…' : 'Нет связи'}</span>
+        )}
         <span className="grow" />
         <UpdateButton />
         {!viaInsider() && (

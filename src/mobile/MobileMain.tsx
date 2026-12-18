@@ -6,13 +6,15 @@ import { GitDialogHost } from '../renderer/components/Git';
 import { ImageLightbox } from '../renderer/components/ImageViewer';
 import { StatusModal } from '../renderer/components/StatusModal';
 import { TreePanel } from '../renderer/components/Tree';
-import { init, shownStatus, useStore } from '../renderer/store';
+import { init, set, shownStatus, useStore } from '../renderer/store';
 
 import { startImages } from './images';
 import { PUBLIC } from './public-mode';
 
 export const initMain = () => {
   startImages((ch, ...a) => (window as any).bridge.invoke(ch, ...a));
+  // ws-bridge tells whether the PC is there: the composer is locked while it is not (Store.pcOffline)
+  (window as any).__mpiSetOffline = (why: string | undefined) => set({ pcOffline: why });
   return init();
 };
 
