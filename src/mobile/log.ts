@@ -1,4 +1,4 @@
-import { api, signedIn } from './auth';
+import { api, signedIn, viaInsider } from './auth';
 
 /**
  * Errors of the app go to Insider (POST /api/editor/remote/log → editor_remote_logs), so they can be read from the
@@ -61,7 +61,8 @@ function persist() {
 }
 
 async function flush() {
-  if (sending || !queue.length || !signedIn()) return;
+  // the phone log is the editor's (OAuth) endpoint; the Insider session token is not accepted there
+  if (sending || !queue.length || !signedIn() || viaInsider()) return;
   sending = true;
   const batch = queue.slice(0, 50);
   try {

@@ -34,8 +34,28 @@ function save(a: Auth | null) {
   else localStorage.removeItem(KEY);
 }
 
-export const signedIn = () => !!auth;
-export const who = () => (auth ? { email: auth.email, name: auth.name } : null);
+/**
+ * Web build inside Insider («ИИ-чат», iframe on the same origin): the user is already signed in to Insider, so its own
+ * MS365 session token (localStorage customs_api_token, the same one Insider sends to parts.mrkt.ru) is used as is —
+ * no second sign-in. It is read from this origin's storage only, never put in a URL; the server still checks that
+ * the user is a super-admin. Not in the Android app (different origin, no such token).
+ */
+const INSIDER_TOKEN_KEY = 'customs_api_token';
+const WEB = PUBLIC && !(window as any).Capacitor?.isNativePlatform?.();
+let insiderWho: { email?: string; name?: string } | null = null;
+const insiderToken = (): string | null => {
+  if (!WEB) return null;
+  try {
+    return localStorage.getItem(INSIDER_TOKEN_KEY) || null;
+  } catch {
+    return null;
+  }
+};
+/** Signed in through the Insider session (not our own OAuth). */
+export const viaInsider = () => !auth && !!insiderToken();
+
+export const signedIn = () => !!auth || !!insiderToken();
+export const who = () => (auth ? { email: auth.email, name: auth.name } : insiderWho);
 
 const b64url = (b: ArrayBuffer | Uint8Array) =>
   btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer)))
@@ -131,7 +151,17 @@ function refresh() {
 
 /** JSON request to Insider with the token (refreshed on expiry / 401). */
 export async function api(route: string, body?: unknown, retry = true): Promise<any> {
-  if (!auth) throw new Error('Не выполнен вход');
+  if (!auth) {
+    const t = insiderToken();
+    if (!t) throw new Error('Не выполнен вход');
+    const res = await fetch(`${SERVER}${route}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (res.status === 401) throw new Error('Сессия Insider истекла — обновите страницу Insider и войдите заново');
+    return json(res);
+  }
   if (auth.expiresAt && auth.expiresAt < Date.now() + 60_000) await refresh();
   const res = await fetch(`${SERVER}${route}`, {
     method: body === undefined ? 'GET' : 'POST',
@@ -146,5 +176,6 @@ export async function api(route: string, body?: unknown, retry = true): Promise<
 }
 
 export function setWho(email?: string, name?: string) {
+  if (!auth) insiderWho = { email, name };
   if (auth) save({ ...auth, email, name });
 }

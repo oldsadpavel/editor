@@ -4,7 +4,7 @@ import '../renderer/styles.css';
 import './mobile.css';
 import { Boot } from '../renderer/components/Boot';
 import { Logo } from '../renderer/components/Logo';
-import { finishLogin, logout, signedIn, startLogin, who } from './auth';
+import { finishLogin, logout, signedIn, startLogin, viaInsider, who } from './auth';
 import { log, setAppVersion, startLogging } from './log';
 import { check, currentBuild, install, type Available } from './update';
 import { onLink, onPending, resync, start, type LinkState } from './ws-bridge';
@@ -60,7 +60,11 @@ function Root() {
         >
           {busy ? 'Вход…' : 'Войти через Microsoft 365'}
         </button>
-        <div className="muted small">Тот же аккаунт Insider, что в редакторе. На компьютере должна стоять галочка «📱 Телефон».</div>
+        <div className="muted small">
+          {(window as any).__mpiPublic
+            ? 'Тот же аккаунт Insider (нужна роль суперадмина). Обычно вход не нужен: откройте «ИИ-чат» в Insider, где вы уже вошли.'
+            : 'Тот же аккаунт Insider, что в редакторе. На компьютере должна стоять галочка «📱 Телефон».'}
+        </div>
         {err && <div className="m-err">{err}</div>}
       </div>
     );
@@ -92,9 +96,11 @@ function Connected({ onLogout }: { onLogout: () => void }) {
         <span className="m-pc" title="Нажмите — заново загрузить открытые чаты с компьютера" onClick={() => void resync()}>{link.pc ? link.pc.name : link.state === 'connecting' ? 'Подключение…' : 'Нет связи'}</span>
         <span className="grow" />
         <UpdateButton />
-        <button className="icon-btn" title={`Выйти${me?.email ? ' (' + me.email + ')' : ''}`} onClick={onLogout}>
-          ⎋
-        </button>
+        {!viaInsider() && (
+          <button className="icon-btn" title={`Выйти${me?.email ? ' (' + me.email + ')' : ''}`} onClick={onLogout}>
+            ⎋
+          </button>
+        )}
       </div>
       {link.state !== 'online' && link.error && <div className="m-banner">{link.error}</div>}
       {Main ? (
