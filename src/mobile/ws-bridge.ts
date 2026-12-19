@@ -7,6 +7,12 @@ import { PUBLIC } from './public-mode';
 
 /** Public mode (Insider «ИИ-чат»): the owner's public channel; frames go through /api/editor/public/*. */
 let owner = 0;
+/** Chats of that owner with «Поделиться» links (hosts → shared): this client sends their feed too. */
+let sharedIds = new Set<string>();
+export const publicHost = () => ({ owner, shared: sharedIds });
+export function setShared(ids: string[]) {
+  sharedIds = new Set(ids);
+}
 const AUTH_ROUTE = PUBLIC ? '/api/editor/public/auth' : '/api/editor/remote/auth';
 const sendFrame = (d: string) => api(PUBLIC ? '/api/editor/public/send' : '/api/editor/remote/send', PUBLIC ? { owner, d, socket_id: socketId } : { d, socket_id: socketId });
 
@@ -160,6 +166,7 @@ async function connect() {
       }
       owner = host.owner;
       channel = host.channel;
+      sharedIds = new Set((host.shared ?? []).map(String));
     } else {
       const me = await api('/api/editor/remote/me');
       channel = me.channel;

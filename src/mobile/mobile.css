@@ -119,3 +119,16 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
 .m-app.m-public .m-pane.on > :first-child > :first-child { padding-right: 330px; }
 .m-body { position: relative; }
 .m-drop { position: absolute; inset: 6px; z-index: 30; display: flex; align-items: center; justify-content: center; border: 2px dashed #7aa2f7; border-radius: 10px; background: rgba(122, 162, 247, 0.12); color: #c0d0ff; font-size: 18px; pointer-events: none; }
+/* «🔗 Поделиться» (Insider «ИИ-чат») */
+.m-share-btn { position: absolute; top: 5px; right: 340px; z-index: 21; }
+.m-app.m-public .m-pane.on > :first-child > :first-child { padding-right: 470px; }
+.m-share-back { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.5); display: flex; align-items: flex-start; justify-content: center; padding-top: 60px; }
+.m-share { background: var(--bg2, #2b2d31); border-radius: 10px; padding: 14px 16px; width: min(720px, 94vw); max-height: 80vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.m-share-head { display: flex; align-items: center; gap: 8px; }
+.m-share-head .grow { flex: 1; }
+.m-share-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.m-share-new { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.m-share-new input { flex: 1; min-width: 280px; font-family: monospace; }
+.m-share-list table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.m-share-list th, .m-share-list td { text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.m-share-list tr.off td { opacity: 0.5; }

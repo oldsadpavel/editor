@@ -10,6 +10,7 @@ import { init, set, shownStatus, useStore } from '../renderer/store';
 
 import { startImages } from './images';
 import { PUBLIC } from './public-mode';
+import { ShareButton } from './ShareDialog';
 
 export const initMain = () => {
   startImages((ch, ...a) => (window as any).bridge.invoke(ch, ...a));
@@ -94,6 +95,7 @@ export function MobileMain() {
           📝 Редактор{files ? ` · ${files}` : ''}
         </button>
       </div>}
+      {PUBLIC && <ShareButton />}
       <GitDialogHost />
       <ImageLightbox />
       <StatusModal />

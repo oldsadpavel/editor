@@ -5,6 +5,7 @@ import path from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type { ChatSnapshot, MainEvent, PublicLinkStatus } from '../shared/types';
 import { decoder, encode, unpackArgs, type Codec, type PcMsg, type PhoneMsg } from '../shared/remote-wire';
+import { shareFeed } from '../shared/share-feed';
 import { emit, listen } from './bus';
 import * as claude from './claude';
 import * as cloud from './cloud';
@@ -115,7 +116,29 @@ export function init() {
 async function announce() {
   if (!cloud.signedServer()) return;
   const chats = (enabled() ? claude.publicChats() : []).map((c) => ({ id: c.id, title: c.title, cwd: c.cwd, status: c.status }));
-  await cloud.authorizedJson('/api/editor/public/announce', { method: 'POST', body: { pc: os.hostname(), version: app.getVersion(), chats } }).catch(() => {});
+  const r = await cloud.authorizedJson('/api/editor/public/announce', { method: 'POST', body: { pc: os.hostname(), version: app.getVersion(), chats } }).catch(() => null);
+  // «Поделиться»: chats with read-only links — their feed goes to Insider (a fresh link gets it within a minute)
+  shared = new Set(Array.isArray(r?.shared) ? r.shared.map(String) : []);
+  for (const id of shared) if (isPublic(id)) queueFeed(id);
+}
+
+// --- «Поделиться»: a trimmed feed of shared chats for read-only viewers (no paths, tools, settings) -------------------
+
+let shared = new Set<string>();
+const feedTimers = new Map<string, NodeJS.Timeout>();
+/** At most one feed per chat every 5 s. */
+function queueFeed(id: string) {
+  if (feedTimers.has(id)) return;
+  feedTimers.set(
+    id,
+    setTimeout(async () => {
+      feedTimers.delete(id);
+      if (!shared.has(id) || !isPublic(id) || !enabled()) return;
+      const snap = await claude.openChat(id).catch(() => null);
+      if (!snap) return;
+      await cloud.authorizedJson('/api/editor/public/feed', { method: 'POST', body: { chat: id, feed: shareFeed(snap) } }).catch(() => {});
+    }, 5000),
+  );
 }
 
 function disconnect() {
@@ -316,6 +339,7 @@ function send(msg: PcMsg): Promise<void> {
 const pending = new Map<string, MainEvent>();
 let flushTimer: NodeJS.Timeout | null = null;
 listen((e) => {
+  if (e.type === 'chat' && shared.has(e.snapshot.sessionId)) queueFeed(e.snapshot.sessionId);
   if (!online || !clients.size) return;
   let key: string | undefined;
   if (e.type === 'chat') {
