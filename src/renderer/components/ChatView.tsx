@@ -1629,6 +1629,7 @@ function Composer({ chat, onSent }: { chat: ChatSnapshot; onSent: () => void }) 
         </div>
       )}
       {chat.mcpAuth?.length ? <McpAuthCard chat={chat} /> : null}
+      {chat.moveSuggestion && !chat.moveSuggestion.state ? <MoveCard chat={chat} /> : null}
       {/* Which chat this goes to — hard to miss, so a question doesn't land in the wrong chat. */}
       <div className="composer-target" title={`${chat.title}\n${chat.cwd}`}>
         <span className="muted">Пишете в:</span> <b>{chat.title}</b>
@@ -2695,6 +2696,37 @@ function HandoffRules({ onClose }: { onClose: () => void }) {
         <button className="btn small" onClick={() => setV(DEFAULT_HANDOFF_RULES)}>по умолчанию</button>
         <button className="btn small" onClick={onClose}>отмена</button>
         <button className="btn primary small" onClick={() => (saveHandoffRules(v), onClose())}>сохранить</button>
+      </div>
+    </div>
+  );
+}
+
+/** Claude found the question belongs to another chat: move it there (text + files) or keep it here. */
+function MoveCard({ chat }: { chat: ChatSnapshot }) {
+  const s = chat.moveSuggestion!;
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="move-card">
+      <div>
+        ↪ Похоже, это для чата <b>«{s.targetTitle}»</b>
+        {s.reason ? <span className="muted"> — {s.reason}</span> : null}
+      </div>
+      <div className="move-buttons">
+        <button
+          className="btn primary small"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            const { moveQuestion } = await import('../store');
+            await moveQuestion(chat.sessionId);
+            setBusy(false);
+          }}
+        >
+          Перенести туда (с файлами)
+        </button>
+        <button className="btn small" disabled={busy} onClick={() => void call('chat:moveState', chat.sessionId, 'dismissed')}>
+          Нет, оставить здесь
+        </button>
       </div>
     </div>
   );

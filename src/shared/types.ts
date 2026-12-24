@@ -234,6 +234,8 @@ export interface ChatSnapshot {
   keepWarm?: boolean;
   /** «👥 Публичный»: open to every Insider super-admin (written from Insider → «ИИ-чат»), runs on this PC. */
   isPublic?: boolean;
+  /** Claude found the latest question belongs to another chat (suggest_move_to_chat): the card offers to move it. */
+  moveSuggestion?: MoveSuggestion;
   /** When the prompt cache was last touched (the last request to the model), and the last warming ping. */
   cacheAt?: number;
   warmedAt?: number;
@@ -808,3 +810,13 @@ export interface CronJob {
 export const WARM_MARK = '[MPI: подогрев кэша]';
 export const WARM_PROMPT = `${WARM_MARK} Служебный запрос редактора, чтобы кэш истории не остыл. Ничего не делай, ответь одним словом: ок`;
 export const isWarmPing = (t: { prompt?: string }) => !!t.prompt?.startsWith(WARM_MARK);
+
+export interface MoveSuggestion {
+  targetId: string;
+  targetTitle: string;
+  reason: string;
+  /** The turn whose question(s) go over (with their files). */
+  turnId: string;
+  at: number;
+  state?: 'done' | 'dismissed';
+}

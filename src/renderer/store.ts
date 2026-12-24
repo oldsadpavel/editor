@@ -1130,3 +1130,32 @@ export async function handoffToNewChat(oldId: string, text: string, opts: SendOp
   toast(`🆕 Новый чат «${old.title}» — прежний закрыт (он в «Истории»)`);
   return true;
 }
+
+// --- «↪ Перенести в «…»»: a question asked in the wrong chat goes to the right one, with its files ------------------
+
+/** The tab to make noticeable (the chat a question was just moved to). */
+export function flashTab(id: string) {
+  set({ flashTabId: id } as any);
+  setTimeout(() => (get() as any).flashTabId === id && set({ flashTabId: undefined } as any), 8000);
+}
+
+export async function moveQuestion(fromId: string): Promise<boolean> {
+  const from = state.chats[fromId];
+  const sug = from?.moveSuggestion;
+  if (!from || !sug) return false;
+  const turn = from.turns.find((t) => t.id === sug.turnId) ?? from.turns[from.turns.length - 1];
+  if (!turn) return false;
+  const strip = (p: string) => p.replace(/\s*#q[0-9a-z]{4}\b\s*$/, '').replace(/^\[[^\]]+ · Insider\]\n/, '').trim();
+  const text = [turn.prompt, ...(turn.more ?? []).map((m) => m.prompt)].map(strip).filter(Boolean).join('\n\n');
+  const attachments = (turn.attachments ?? []).map((a) => a.path).filter((p): p is string => !!p);
+  if (from.status === 'running') await call('chat:interrupt', fromId).catch(() => {});
+  const ok = await sendPrompt(sug.targetId, `${text}\n\n(перенесено из чата «${from.title}»)`, { attachments });
+  if (!ok) return false;
+  await call('chat:moveState', fromId, 'done').catch(() => {});
+  // the chat it went to: a tab of its own (not switched to), noticeable for a while
+  const a = state.app!;
+  if (!a.openChats.includes(sug.targetId)) await saveApp({ openChats: [...a.openChats, sug.targetId] });
+  flashTab(sug.targetId);
+  toast(`↪ Вопрос перенесён в «${sug.targetTitle}»`);
+  return true;
+}

@@ -224,6 +224,7 @@ class ChatSession {
   keepWarm = false;
   /** «👥 Публичный»: every Insider super-admin can write here (public-link.ts). */
   isPublic = false;
+  moveSuggestion: import('../shared/types').MoveSuggestion | undefined;
   warmedAt: number | undefined;
   private emitTimer: NodeJS.Timeout | null = null;
 
@@ -257,6 +258,7 @@ class ChatSession {
       contextTokens: this.contextTokens,
       keepWarm: this.keepWarm || undefined,
       isPublic: this.isPublic || undefined,
+      moveSuggestion: this.moveSuggestion,
       cacheAt: cacheTouchedAt(this),
       warmedAt: this.warmedAt,
       shellPending: this.shellContext.length || undefined,
@@ -2062,6 +2064,28 @@ export async function mcpLogin(sessionId: string, name: string) {
 }
 
 /** Claude asked (open_connector_settings): the card shows up in that chat too. */
+/** suggest_move_to_chat: the question of this chat's latest turn belongs to another open chat — the card offers to move it. */
+chatAccess.suggestMove = (sessionId: string, query: string, reason: string) => {
+  const s = sessions.get(sessionId);
+  if (!s) return 'Чат не найден';
+  const q = query.trim().toLowerCase().replace(/^«|»$/g, '');
+  const others = [...sessions.values()].filter((x) => x.id !== sessionId);
+  const t = others.find((x) => x.id.startsWith(q)) ?? others.find((x) => x.title.toLowerCase() === q) ?? others.find((x) => x.title.toLowerCase().includes(q));
+  if (!t) return `Чат «${query}» не найден. Открытые: ${others.map((x) => `«${x.title}» (${x.id.slice(0, 8)})`).join(', ')}`;
+  const turn = s.builder.turns[s.builder.turns.length - 1];
+  if (!turn) return 'В этом чате ещё нет вопроса';
+  s.moveSuggestion = { targetId: t.id, targetTitle: t.title, reason: reason.slice(0, 300), turnId: turn.id, at: Date.now() };
+  s.publish(true);
+  return `Пользователю показана карточка «Перенести в «${t.title}»». Не выполняй этот вопрос здесь: коротко скажи, что он, похоже, для «${t.title}», и закончи ответ.`;
+};
+
+export function setMoveState(sessionId: string, state: 'done' | 'dismissed') {
+  const s = sessions.get(sessionId);
+  if (!s?.moveSuggestion) return;
+  s.moveSuggestion = { ...s.moveSuggestion, state };
+  s.publish(true);
+}
+
 chatAccess.needsLogin = (sessionId: string, name: string) => {
   const s = sessions.get(sessionId);
   if (!s) return;

@@ -116,6 +116,7 @@ function compactFill(st: NonNullable<ChatSnapshot['compacting']>): React.CSSProp
 export function ChatPanel() {
   const app = useStore((s) => s.app!);
   const unread = useStore((s) => s.app!.openChats.filter((id) => isUnread(id, s)));
+  const flashId = useStore((s) => (s as any).flashTabId as string | undefined);
   const chats = useStore((s) => s.chats);
   // while some chat compacts, re-render twice a second so its tab fill moves
   const anyCompacting = Object.values(chats).some((c) => c.compacting);
@@ -213,7 +214,7 @@ export function ChatPanel() {
               data-tab-key={id}
               data-tab-label={`${c.title}${mark}${unread.includes(id) ? '  — новый ответ' : ''}`}
               data-tab-sort={app.chatMeta[id]?.completedAt ?? 0}
-              className={`tab ${c.isPublic ? 'public' : ''} ${c.isPublic && c.status === 'running' ? 'public-running' : ''} ${id === active ? 'on' : ''} ${panes.includes(id) ? 'in-pane' : ''} ${unread.includes(id) ? 'unread unseen' : ''} ${c.compacting ? 'compacting' : ''}`}
+              className={`tab ${flashId === id ? 'flash' : ''} ${c.isPublic ? 'public' : ''} ${c.isPublic && c.status === 'running' ? 'public-running' : ''} ${id === active ? 'on' : ''} ${panes.includes(id) ? 'in-pane' : ''} ${unread.includes(id) ? 'unread unseen' : ''} ${c.compacting ? 'compacting' : ''}`}
               style={c.compacting ? compactFill(c.compacting) : undefined}
               title={`${c.isPublic ? '👥 Публичный — пишут суперадмины Insider\n' : ''}${c.title}${unread.includes(id) ? '\nЕсть новый ответ — вы ещё не смотрели' : ''}\n${c.cwd}\nCtrl+клик — открыть рядом · двойной клик — переименовать · средняя кнопка мыши — закрыть`}
               onClick={(e) => (e.ctrlKey || e.metaKey ? openChatBeside(id) : openChat(id))}

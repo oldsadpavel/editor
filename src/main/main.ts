@@ -239,6 +239,7 @@ handle('chat:interrupt', async (id: string) => (await ensure(id), claude.interru
 handle('chat:restart', async (id: string) => (await ensure(id), claude.restart(id)));
 handle('chat:autoApprove', async (id: string, on: boolean) => (await ensure(id), claude.setAutoApprove(id, on)));
 handle('chat:keepWarm', async (id: string, on: boolean) => (await ensure(id), claude.setKeepWarm(id, on)));
+handle('chat:moveState', (id: string, state: 'done' | 'dismissed') => claude.setMoveState(id, state));
 handle('chat:public', async (id: string, on: boolean) => {
   await ensure(id);
   claude.setPublic(id, on);

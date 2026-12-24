@@ -70,6 +70,8 @@ export const chatAccess: {
   query?: (sessionId: string) => any;
   /** Show the «Войти» card for a connector in that chat. */
   needsLogin?: (sessionId: string, name: string) => void;
+  /** The latest question belongs to another open chat: offer the user to move it there. */
+  suggestMove?: (sessionId: string, chat: string, reason: string) => string;
 } = {};
 
 const CONNECTORS_URL = 'https://claude.ai/settings/connectors';
@@ -309,6 +311,15 @@ export function editorMcp(sessionId: string, cwd: string) {
           full: z.boolean().default(false).describe('Полные тексты и выводы инструментов (длиннее)'),
         },
         async (a) => ok(JSON.stringify((await chatAccess.read?.(a.chat, a.turns, a.full)) ?? null, null, 1)),
+      ),
+      tool(
+        'suggest_move_to_chat',
+        'Вопрос пользователя явно не по теме этого чата, а по теме другого открытого чата (посмотри list_chats): редактор покажет карточку «Перенести в «…»» — по кнопке вопрос с файлами уйдёт в тот чат, а его вкладка подсветится. После вызова сам вопрос здесь не выполняй.',
+        {
+          chat: z.string().describe('Куда: id чата (или начало) или название вкладки из list_chats'),
+          reason: z.string().describe('Коротко почему — тема того чата (одна фраза для пользователя)'),
+        },
+        async (a) => ok(chatAccess.suggestMove?.(sessionId, a.chat, a.reason) ?? 'Недоступно'),
       ),
       tool(
         'tasks_debug',

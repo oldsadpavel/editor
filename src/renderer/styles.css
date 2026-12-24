@@ -1339,3 +1339,9 @@ body.dragging-block .col.drop-over > * { opacity: 0.6; }
 .link-toggles .remote-toggle input { width: 11px; height: 11px; }
 .public-toggle.online { color: #b79cff; }
 .public-toggle.phone { color: #e0d2ff; background: rgba(155, 107, 255, 0.28); }
+
+/* ↪ a question asked in the wrong chat */
+.move-card { margin: 4px 0 6px; padding: 8px 10px; border: 1px solid #4a9eff; border-radius: 7px; background: rgba(74, 158, 255, 0.1); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.move-card .move-buttons { display: flex; gap: 6px; }
+.chat-tabs .tab.flash { animation: tab-flash 0.9s ease-in-out 8; box-shadow: inset 0 -2px 0 #4a9eff; }
+@keyframes tab-flash { 50% { background: rgba(74, 158, 255, 0.35); } }
