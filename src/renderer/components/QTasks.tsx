@@ -84,6 +84,22 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
         <span className="twisty">{open ? '▾' : '▸'}</span> 🧵 Задачи: {recent.length ? <b>готово {ready} из {recent.length}</b> : <span className="muted">за сутки нет</span>}
         {need > 0 && <span className="th-ask"> · ❓ {need} ждут тебя</span>}
         {fresh > 0 && <span className="th-new"> · {fresh} {fresh === 1 ? 'новый ответ' : fresh < 5 ? 'новых ответа' : 'новых ответов'}</span>}
+        {fresh > 0 && (
+          <button
+            className="btn small bar-clear"
+            title="Отметить все новые ответы прочитанными (и в чате тоже)"
+            onClick={(e) => {
+              e.stopPropagation();
+              for (const t of tasks.filter((x) => isNew(x))) {
+                markThreadSeen(chat.sessionId, t.tag);
+                for (const ev of t.events) if (ev.kind === 'answer' && chat.turns[ev.turnIndex]) markTurnRead(chat.sessionId, chat.turns[ev.turnIndex].id);
+              }
+              bump((x) => x + 1);
+            }}
+          >
+            ✓ прочесть все
+          </button>
+        )}
         {clearable > 0 && (
           <button className="btn small bar-clear" onClick={clear} title="Убрать из списка готовые и неудавшиеся задачи (останутся в «показать старые»). Идущие, ждущие и с новыми ответами остаются.">
             🧹 очистить готовые{recent.some(stale) ? ' и зависшие' : ''} ({clearable})
@@ -181,7 +197,7 @@ function QTaskModal({ chat, task, onClose }: { chat: ChatSnapshot; task: QTask; 
           <span>
             🧵 <span className="qtag">#{task.tag}</span>{' '}
             {task.merged?.map((m) => (
-              <span key={m} className="qtag merged" title="Вопрос, слитый с этой задачей (тот же агент или Claude связал их)">
+              <span key={m} className="qtag merged" title={`Слит с этой задачей: ${task.why?.[m] ?? 'связан'}`}>
                 +#{m}
               </span>
             ))}{' '}

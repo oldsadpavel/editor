@@ -64,6 +64,8 @@ const ok = (text: string) => ({ content: [{ type: 'text' as const, text }] });
 export const chatAccess: {
   list?: () => unknown;
   read?: (query: string, turns: number, full: boolean) => Promise<unknown>;
+  /** «🧵 Задачи» of a chat as the editor groups them, with why each message joined a task (debugging the grouping). */
+  tasks?: (query: string, turns: number, tag?: string) => Promise<unknown>;
   /** The chat's own Claude process (its MCP servers: status, reconnect). */
   query?: (sessionId: string) => any;
   /** Show the «Войти» card for a connector in that chat. */
@@ -307,6 +309,16 @@ export function editorMcp(sessionId: string, cwd: string) {
           full: z.boolean().default(false).describe('Полные тексты и выводы инструментов (длиннее)'),
         },
         async (a) => ok(JSON.stringify((await chatAccess.read?.(a.chat, a.turns, a.full)) ?? null, null, 1)),
+      ),
+      tool(
+        'tasks_debug',
+        'Отладка «🧵 Задачи» другого чата: как редактор сгруппировал вопросы — задача, статус, слитые метки с причиной (Claude связал ↳ / ответ на ❓ / скриншот / вывод терминала / короткая реплика / тот же агент), фоновые задачи. tag — показать одну задачу (и всё, что в неё слито) подробно.',
+        {
+          chat: z.string().describe('id чата (или его начало) или часть названия вкладки'),
+          turns: z.number().int().min(10).max(2000).default(200).describe('Сколько последних ходов разбирать'),
+          tag: z.string().optional().describe('Метка задачи (qab12 или #qab12) — подробно по ней'),
+        },
+        async (a) => ok(JSON.stringify((await chatAccess.tasks?.(a.chat, a.turns, a.tag)) ?? null, null, 1)),
       ),
       tool(
         'get_editor_state',

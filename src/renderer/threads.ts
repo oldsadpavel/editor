@@ -174,6 +174,8 @@ export interface QTask {
   merged?: string[];
   /** The folded questions themselves (in order), for the list row. */
   parts?: string[];
+  /** Why each folded tag joined: «Claude: ↳», «ответ на ❓», «скриншот / вывод / короткое», «тот же агент». */
+  why?: Record<string, string>;
   tag: string;
   question: string;
   at: number;
@@ -224,19 +226,24 @@ export function computeTasks(turns: Turn[]): QTask[] {
   const agentTags = new Map<string, Set<string>>();
   /** [new tag, the task it continues] */
   const links: [string, string][] = [];
+  /** guesses from the message alone (a screenshot, terminal output, an answer to ❓): Claude's own reply overrules them */
+  const guessLinks: [string, string][] = [];
   /** short replies: linked only if Claude didn't answer them under their own tag */
   const maybeLinks: [string, string][] = [];
   const shortOnes = new Set<string>();
   /** tags Claude answered with a block of their own */
   const ownBlock = new Set<string>();
   let lastTag: string | undefined;
+  /** the task Claude answered last (its latest tag line): a screenshot / short reply goes there, not to an old group */
+  let lastAnsweredTag: string | undefined;
   /** the latest turn with an answer: its ❓ is what a short reply answers */
   let lastAnswerTurn = -1;
   const isContinuation = (text: string) => {
     const body = questionBody(text);
     if (!body) return true;
     if (/^\S+@[\w.-]+:[^\n]*[#$]\s/.test(body) || /^(?:PS [A-Z]:\\|[A-Z]:\\[^\n]*>)/.test(body)) return true;
-    if (body.length <= 30 && !/\?/.test(body.slice(0, -1))) {
+    // a short order («запусти мои задачи», «проверь сервер») is a new task, not a reply
+    if (body.length <= 30 && !/\?/.test(body.slice(0, -1)) && !ORDER.test(body)) {
       shortOnes.add(text);
       return true;
     }
@@ -301,8 +308,12 @@ export function computeTasks(turns: Turn[]): QTask[] {
         const asking = [...byTag.values()].find(
           (x) => x.tag !== tag && x.status === 'ask' && x.events.some((e) => e.kind === 'answer' && e.turnIndex === lastAnswerTurn) && p.at - x.lastAt < 6 * 3600_000,
         );
-        if (asking && questionBody(text).length <= 120) links.push([tag, asking.tag]);
-        else if (lastTag && isContinuation(text)) (shortOnes.has(text) ? maybeLinks : links).push([tag, lastTag]);
+        if (asking && questionBody(text).length <= 120) guessLinks.push([tag, asking.tag]);
+        else {
+          const target = lastAnsweredTag ?? lastTag;
+          const recent = target && p.at - (byTag.get(target)?.lastAt ?? 0) < CONTINUE_MS;
+          if (target && recent && isContinuation(text)) (shortOnes.has(text) ? maybeLinks : guessLinks).push([tag, target]);
+        }
       }
       lastTag = tag;
     }
@@ -330,6 +341,7 @@ export function computeTasks(turns: Turn[]): QTask[] {
       if (!segs.length) for (const tag of reported) if (!askedHere.includes(tag)) add(tag, { kind: 'answer', turnIndex: i, at, text: answer, status: status ?? (handedOff ? 'work' : 'done'), live: turn.live });
     }
     if (answer && !turn.live) lastAnswerTurn = i;
+    if (answer) lastAnsweredTag = segs.length ? segs[segs.length - 1].tag : askedHere[askedHere.length - 1] ?? lastAnsweredTag;
     // background work started in this turn goes to the task whose tag line came last before it in the answer
     // («#qab12 ⏳ …» then the Agent / Bash call); without one — to the latest question of this turn
     let owner: string | undefined;
@@ -363,7 +375,16 @@ export function computeTasks(turns: Turn[]): QTask[] {
       if (set.size) agentTags.set(id, set);
     }
   });
-  mergeTasks(byTag, bgById, [...links, ...maybeLinks.filter(([t]) => !ownBlock.has(t))]);
+  // Claude's tag lines decide: «#qnew ↳ #qold» joins (links); a block of its own without ↳ («#qnew ⏳ Разбираюсь…»)
+  // means Claude took it as a separate task — then the guesses don't apply (a screenshot of a new problem is not a
+  // continuation of the previous task)
+  const linkedFrom = new Set(links.map(([t]) => t));
+  const separate = new Set([...ownBlock].filter((t) => !linkedFrom.has(t)));
+  mergeTasks(byTag, bgById, [
+    ...links.map(([a, b]): Link => [a, b, 'Claude связал: ↳']),
+    ...guessLinks.filter(([t]) => !separate.has(t)).map(([a, b]): Link => [a, b, guessWhy(byTag.get(a)?.question ?? '')]),
+    ...maybeLinks.filter(([t]) => !ownBlock.has(t)).map(([a, b]): Link => [a, b, 'короткая реплика без своего ответа']),
+  ]);
   // ⏳ «передал агенту» is over when everything handed over for it has reported (the report turn often answers under
   // another tag, so the task itself never gets its ✓ line)
   for (const t of byTag.values()) if (t.status === 'work' && t.bg?.length && t.bg.every((b) => b.status !== 'running') && !t.events.some((e) => e.live)) t.status = 'done';
@@ -430,21 +451,45 @@ const SAME_JOB_MS = 3 * 3600_000;
  * One job asked in several messages gets several tags. Folded into the earliest task: questions handed to the same
  * agent (Agent, then SendMessage to it) close together, and the ones Claude linked itself («#qnew ↳ #qold»).
  */
-function mergeTasks(byTag: Map<string, QTask>, bgById: Map<string, BgRef[]>, links: [string, string][]) {
+type Link = [string, string, string];
+/** A short order is a task of its own even when short. */
+const ORDER = /^(?:(?:и|а|ну|давай|теперь|ещё|еще)\s+)?(запусти|открой|сделай|проверь|добавь|убери|покажи|удали|посмотри|посомтри|глянь|выполни|закрой|почини|исправь|найди|настрой|переделай|напиши)/i;
+/** A screenshot / short reply joins the task Claude answered last only this soon after it. */
+const CONTINUE_MS = 30 * 60_000;
+const guessWhy = (q: string) => {
+  const body = questionBody(q);
+  if (!body) return 'скриншот / файл без текста';
+  if (/^\S+@[\w.-]+:/.test(body) || /^(?:PS [A-Z]:|[A-Z]:\\)/.test(body)) return 'вывод терминала';
+  return body.length <= 120 ? 'ответ на вопрос Claude (❓)' : 'продолжение';
+};
+/** A follow-up sent to a busy agent joins its task only if it reads as a follow-up, not as a new order. */
+const followUpLike = (q: string) => {
+  const body = questionBody(q);
+  return body.length <= 60 && !/^(и\s+(вот\s+)?ещ[её]|ещ[её]\s|а\s)/i.test(body) && !ORDER.test(body);
+};
+
+function mergeTasks(byTag: Map<string, QTask>, bgById: Map<string, BgRef[]>, links: Link[]) {
+  const why = new Map<string, string>();
   const parent = new Map<string, string>();
   const find = (x: string): string => {
     let r = x;
     while (parent.has(r)) r = parent.get(r)!;
     return r;
   };
-  const union = (a?: string, b?: string) => {
-    if (!a || !b || !byTag.has(a) || !byTag.has(b)) return;
+  /** a message joins one task only: a second link from it would bridge two different topics into one */
+  const joined = new Set<string>();
+  const union = (a?: string, b?: string, reason = '') => {
+    if (!a || !b || !byTag.has(a) || !byTag.has(b) || joined.has(a)) return;
     let ra = find(a);
     let rb = find(b);
     if (ra === rb) return;
+    joined.add(a);
+    if (!why.has(a)) why.set(a, reason);
+    if (!why.has(b)) why.set(b, `через #${a}: ${reason}`);
     if (byTag.get(rb)!.at < byTag.get(ra)!.at) [ra, rb] = [rb, ra];
     parent.set(rb, ra);
   };
+  for (const [a, b, reason] of links) union(a, b, reason);
   for (const refs of bgById.values()) {
     const sorted = [...refs].sort((x, y) => x.at - y.at);
     // only while the agent was still busy with the earlier one: a finished agent reused later for another job is not it
@@ -452,10 +497,9 @@ function mergeTasks(byTag: Map<string, QTask>, bgById: Map<string, BgRef[]>, lin
       const prev = sorted[i - 1];
       const cur = sorted[i];
       const busy = prev.doneAt === undefined ? prev.status === 'running' : prev.doneAt > cur.at;
-      if (busy && cur.at - prev.at < SAME_JOB_MS) union(prev.tag, cur.tag);
+      if (busy && cur.at - prev.at < SAME_JOB_MS && followUpLike(byTag.get(cur.tag ?? '')?.question ?? '')) union(cur.tag, prev.tag, 'тот же агент, ещё работал');
     }
   }
-  for (const [a, b] of links) union(a, b);
   for (const tag of [...byTag.keys()]) {
     const root = find(tag);
     if (root === tag) continue;
@@ -471,6 +515,7 @@ function mergeTasks(byTag: Map<string, QTask>, bgById: Map<string, BgRef[]>, lin
       r.status = t.status;
     }
     r.merged = [...(r.merged ?? []), tag, ...(t.merged ?? [])];
+    r.why = { ...(r.why ?? {}), ...(t.why ?? {}), [tag]: why.get(tag) || 'связан с задачей' };
     r.parts = [...(r.parts ?? []), t.question, ...(t.parts ?? [])];
     byTag.delete(tag);
   }

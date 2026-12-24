@@ -1892,6 +1892,36 @@ function chatInfo(s: ChatSession) {
 chatAccess.list = () => [...sessions.values()].map(chatInfo);
 chatAccess.query = (id: string) => sessions.get(id)?.q ?? null;
 
+chatAccess.tasks = async (query: string, n: number, tag?: string) => {
+  const q = query.trim().toLowerCase();
+  const s = [...sessions.values()].find((x) => x.id.startsWith(q)) ?? [...sessions.values()].find((x) => x.title.toLowerCase().includes(q));
+  let turns = s?.builder.turns;
+  if (!turns) {
+    const file = /^[0-9a-f-]{36}$/.test(q) ? findTranscript(q) : null;
+    if (!file) return { error: `Чат «${query}» не найден среди открытых` };
+    turns = (await loadTranscript(file)).builder.turns;
+  }
+  const { computeTasks, questionLabel } = await import('../renderer/threads');
+  const all = computeTasks(turns.slice(-n));
+  const short = (x: string, k = 140) => questionLabel(x).replace(/\s+/g, ' ').slice(0, k);
+  const want = tag?.replace(/^#/, '');
+  const pick = want ? all.filter((t) => t.tag === want || t.merged?.includes(want)) : all;
+  return {
+    chat: s?.title ?? query,
+    tasks: all.length,
+    merged: all.filter((t) => t.merged?.length).length,
+    list: pick.slice(0, want ? 5 : 80).map((t) => ({
+      tag: t.tag,
+      status: t.status,
+      at: new Date(t.at).toISOString(),
+      question: short(t.question, want ? 600 : 140),
+      joined: (t.merged ?? []).map((m, i) => ({ tag: m, why: t.why?.[m], text: short(t.parts?.[i] ?? '', want ? 600 : 100) })),
+      bg: (t.bg ?? []).map((b) => `${b.status} ${b.title}`.slice(0, 120)),
+      ...(want ? { events: t.events.map((e) => ({ kind: e.kind, status: e.status, at: new Date(e.at).toISOString(), text: e.text.slice(0, 300) })) } : {}),
+    })),
+  };
+};
+
 chatAccess.read = async (query: string, n: number, full: boolean) => {
   const q = query.trim().toLowerCase();
   let s = [...sessions.values()].find((x) => x.id.startsWith(q)) ?? [...sessions.values()].find((x) => x.title.toLowerCase() === q) ?? [...sessions.values()].find((x) => x.title.toLowerCase().includes(q));
