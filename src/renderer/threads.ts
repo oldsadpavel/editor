@@ -131,6 +131,11 @@ export function threadSeen(sessionId: string, threads: { id?: string; tag?: stri
     return {};
   }
 }
+/** Several tasks seen at once (one write). */
+export function markThreadsSeen(sessionId: string, ids: string[]) {
+  const now = Date.now();
+  localStorage.setItem(seenKey(sessionId), JSON.stringify({ ...threadSeen(sessionId), ...Object.fromEntries(ids.map((x) => [x, now])) }));
+}
 export function markThreadSeen(sessionId: string, id: string) {
   localStorage.setItem(seenKey(sessionId), JSON.stringify({ ...threadSeen(sessionId), [id]: Date.now() }));
 }

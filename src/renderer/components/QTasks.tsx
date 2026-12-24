@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ChatSnapshot } from '../../shared/types';
-import { focusChatTurn, isTurnUnread, markTurnRead, sendPrompt, toast, useStore } from '../store';
-import { type BgRef, type QTask, type TaskEvent, isNewAnswer, markThreadSeen, questionLabel, threadSeen } from '../threads';
+import { focusChatTurn, isTurnUnread, markAllRead, markTurnRead, sendPrompt, toast, useStore } from '../store';
+import { type BgRef, type QTask, type TaskEvent, isNewAnswer, markThreadSeen, markThreadsSeen, questionLabel, threadSeen } from '../threads';
 import { call } from '../api';
 import { Markdown, formatTime } from '../util';
 
@@ -90,10 +90,12 @@ export function QTasksBar({ chat, tasks }: { chat: ChatSnapshot; tasks: QTask[] 
             title="Отметить все новые ответы прочитанными (и в чате тоже)"
             onClick={(e) => {
               e.stopPropagation();
-              for (const t of tasks.filter((x) => isNew(x))) {
-                markThreadSeen(chat.sessionId, t.tag);
-                for (const ev of t.events) if (ev.kind === 'answer' && chat.turns[ev.turnIndex]) markTurnRead(chat.sessionId, chat.turns[ev.turnIndex].id);
+              try {
+                markThreadsSeen(chat.sessionId, tasks.flatMap((t) => [t.tag, ...(t.merged ?? [])]));
+              } catch (err: any) {
+                toast('Не удалось сохранить отметки: ' + (err?.message ?? err), 'error');
               }
+              markAllRead(chat.sessionId, tasks.flatMap((t) => t.events.filter((ev) => ev.kind === 'answer').map((ev) => chat.turns[ev.turnIndex]?.id).filter((x): x is string => !!x)));
               bump((x) => x + 1);
             }}
           >

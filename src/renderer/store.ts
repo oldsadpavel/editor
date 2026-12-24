@@ -765,6 +765,26 @@ export function isTurnUnread(id: string, turn: Turn) {
 export function unreadTurns(id: string, s: Store = state): Turn[] {
   return (s.chats[id]?.turns ?? []).filter((t) => isTurnUnread(id, t));
 }
+/**
+ * «✓ прочесть все»: every answer of the chat counts as read — the given turns and everything still unread (the
+ * «↓ N новых ответов» button goes too). One write; a full localStorage is reported instead of failing silently.
+ */
+export function markAllRead(id: string, turnIds: string[] = []) {
+  const r = readMarks(id);
+  const turns = state.chats[id]?.turns ?? [];
+  const ids = new Set([...turnIds, ...unreadTurns(id).map((t) => t.id)]);
+  const at = { ...(r.at ?? {}) };
+  for (const t of turns) if (ids.has(t.id)) at[t.id] = Math.max(at[t.id] ?? 0, t.answeredAt ?? Date.now());
+  r.at = Object.fromEntries(Object.entries(at).slice(-600));
+  try {
+    localStorage.setItem(`mpi.read.${id}`, JSON.stringify(r));
+  } catch (e: any) {
+    toast('Не удалось сохранить отметки «прочитано»: ' + (e?.message ?? e), 'error');
+  }
+  set((s) => ({ readsV: (s.readsV ?? 0) + 1 }));
+  markSeen(id);
+}
+
 export function markTurnRead(id: string, turnId: string) {
   const r = readMarks(id);
   const turn = state.chats[id]?.turns.find((t) => t.id === turnId);
