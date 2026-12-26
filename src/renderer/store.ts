@@ -776,6 +776,8 @@ export function markAllRead(id: string, turnIds: string[] = []) {
   const at = { ...(r.at ?? {}) };
   for (const t of turns) if (ids.has(t.id)) at[t.id] = Math.max(at[t.id] ?? 0, t.answeredAt ?? Date.now());
   r.at = Object.fromEntries(Object.entries(at).slice(-600));
+  // by time too: whatever was answered until now stays read even if the turns are rebuilt (other ids after a reload)
+  r.base = Math.max(r.base ?? 0, Date.now());
   try {
     localStorage.setItem(`mpi.read.${id}`, JSON.stringify(r));
   } catch (e: any) {

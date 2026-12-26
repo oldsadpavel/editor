@@ -861,6 +861,15 @@ function handleMessage(s: ChatSession, m: SDKMessage) {
         s.builder.ingest({ type: 'user', isMeta: true, message: { content: text }, timestamp: now });
         s.publish();
       }
+      // a background task / agent finished: Claude's reaction is a turn of its own, with the message's uuid — the same
+      // turn the transcript gives after a reload (so «read» marks still match; before, it was glued to the last turn)
+      if (!(m as any).isMeta && text.trimStart().startsWith('<task-notification>')) {
+        const before = s.builder.turns.length;
+        s.builder.ingest({ type: 'user', message: { content: text }, timestamp: now, uuid: (m as any).uuid });
+        const t = s.builder.turns[s.builder.turns.length - 1];
+        if (s.builder.turns.length > before && t) t.live = true;
+        s.publish();
+      }
       return;
     }
     case 'result': {
