@@ -13,7 +13,7 @@ import { isFavorite, openFavorite, removeFavorite, toggleFavorite } from '../fav
 import { PlanCard, ShellCard, TasksBar, ThinkingBlock, TodoCard, ToolDetails, openClaudeConfig, rewindTo } from './ChatExtras';
 import { enqueue, isTurnUnread, limitedUntil, markTurnRead, unreadTurns } from '../store';
 import { QueueBar } from './QueueBar';
-import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setKeepWarm, setPublic, handoffToNewChat, handoffRules, saveHandoffRules, DEFAULT_HANDOFF_RULES, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
+import { focusChatTurn, get, openChat, closeChat, newChat, loadDraft, saveExpanded, savedExpanded, markSeen, openFile, openInSystem, openLightbox, renameChat, saveApp, sendPrompt, set, setAutoApprove, setKeepWarm, setPublic, markAllRead, handoffToNewChat, handoffRules, saveHandoffRules, DEFAULT_HANDOFF_RULES, setUi, setRemote, toast, updateDraft, useStore, type LightboxItem, type ReplyQuote } from '../store';
 import { Markdown, basename, formatDuration, formatTime, plural, relPath } from '../util';
 import { DeployCard } from './Panels';
 import { SoundButton } from './SoundButton';
@@ -204,9 +204,9 @@ function JumpToUnread({ chat, scroller }: { chat: ChatSnapshot; scroller: React.
   if (!first || !where) return null;
   const n = unread.length;
   return (
+    <div className={`jump-unread-wrap ${where}`} style={pos}>
     <button
       className={`jump-unread ${where}`}
-      style={pos}
       title="Перейти к ответу, который вы ещё не прочитали"
       onClick={() => {
         // opens the answer (folded ones too) and brings it into view; you went there on purpose — it's read,
@@ -217,6 +217,16 @@ function JumpToUnread({ chat, scroller }: { chat: ChatSnapshot; scroller: React.
     >
       {where === 'up' ? '↑' : '↓'} {n} {n === 1 ? 'новый ответ' : n < 5 ? 'новых ответа' : 'новых ответов'}
     </button>
+    {n > 1 && (
+      <button
+        className="jump-unread jump-read-all"
+        title={`Отметить все ${n} прочитанными (в том числе отчёты агентов и ответы вне «🧵 Задач»)`}
+        onClick={() => markAllRead(chat.sessionId)}
+      >
+        ✓ все
+      </button>
+    )}
+    </div>
   );
 }
 
