@@ -2125,7 +2125,14 @@ export function ChatView({ chat }: { chat: ChatSnapshot }) {
   const [tab, setTab] = useState<'chat' | 'files' | 'deploys' | 'approvals' | 'favorites' | 'questions'>('chat');
   const favCount = useStore((s) => (s.app?.favoriteAnswers ?? []).filter((f) => f.sessionId === chat.sessionId).length);
   // open questions come back as they were (last 20 chats); a chat seen for the first time opens its last question
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(savedExpanded(chat.sessionId) ?? chat.turns.slice(-1).map((t) => t.id)));
+  // the saved layout, plus the last answer when it's unread (it may have come while this chat wasn't on screen)
+  const [expanded, setExpanded] = useState<Set<string>>(() => {
+    const saved = savedExpanded(chat.sessionId);
+    const lastTurn = chat.turns[chat.turns.length - 1];
+    const set = new Set(saved ?? chat.turns.slice(-1).map((t) => t.id));
+    if (lastTurn && (lastTurn.live || isTurnUnread(chat.sessionId, lastTurn))) set.add(lastTurn.id);
+    return set;
+  });
   const firstExpanded = useRef(true);
   useEffect(() => {
     if (firstExpanded.current) return void (firstExpanded.current = false);
@@ -2173,9 +2180,10 @@ export function ChatView({ chat }: { chat: ChatSnapshot }) {
   const lastSeenId = useRef(last?.id);
   useEffect(() => {
     if (!last) return;
-    if (last.live || last.id !== lastSeenId.current) setExpanded((s) => (s.has(last.id) ? s : new Set(s).add(last.id)));
+    // also when it just finished unread: the answer you were waiting for is open, not folded
+    if (last.live || last.id !== lastSeenId.current || isTurnUnread(chat.sessionId, last)) setExpanded((s) => (s.has(last.id) ? s : new Set(s).add(last.id)));
     lastSeenId.current = last.id;
-  }, [last?.id, last?.live]);
+  }, [last?.id, last?.live, last?.answeredAt]);
 
   useEffect(() => {
     if (!focus) return;
